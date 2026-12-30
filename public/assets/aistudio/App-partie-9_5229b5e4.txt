@@ -1,0 +1,150 @@
+﻿                          }>
+                            {statutAbonnement(a)}
+                          </span>
+                        </td>
+
+                        <td>
+                          <div style={{
+                            display: "flex",
+                            gap: 10,
+                            flexWrap: "wrap"
+                          }}>
+                            <button
+                              className="kj-edit-btn"
+                              onClick={() => ouvrirAbonnement(a)}
+                            >
+                              âœï¸ GÃ©rer
+                            </button>
+
+                            <button
+                              className="delete-btn"
+                              disabled={operation}
+                              onClick={() => supprimerAbonnement(a)}
+                            >
+                              ðŸ—‘ï¸ Supprimer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {abonnements.length === 0 && (
+                  <div className="empty">
+                    Aucun abonnement enregistrÃ©.
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ“œ Historique des opÃ©rations</h3>
+                <span>SQLite</span>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>OpÃ©ration</th>
+                      <th>Description</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {historique.map(h => (
+                      <tr key={h.id}>
+                        <td>{h.operation}</td>
+                        <td>{h.description || "â€”"}</td>
+                        <td>{formatDate(h.date_creation)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {historique.length === 0 && (
+                  <div className="empty">
+                    Aucune opÃ©ration enregistrÃ©e.
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* =====================================
+            APPAREILS VPN
+        ===================================== */}
+
+        {page === "Appareils" && (
+          <section className="clients-page">
+
+            <section className="welcome">
+              <div>
+                <span className="badge">
+                  â— KJVPN DEVICE MANAGER
+                </span>
+
+                <h1>
+                  Gestion des appareils VPN
+                </h1>
+
+                <p>
+                  Enregistrez les appareils de vos clients,
+                  gÃ©rez leurs autorisations et consultez
+                  leurs informations.
+                </p>
+              </div>
+
+              <div className="welcome-symbol">
+                â—‡
+              </div>
+            </section>
+
+            <section className="stats-grid">
+              {[
+                {
+                  title: "TOTAL APPAREILS",
+                  value: appareils.length,
+                  color: "purple",
+                  icon: "â—‡"
+                },
+                {
+                  title: "APPAREILS AUTORISÃ‰S",
+                  value: appareilsAutorises,
+                  color: "cyan",
+                  icon: "âœ“"
+                },
+                {
+                  title: "APPAREILS BLOQUÃ‰S",
+                  value: appareilsBloques,
+                  color: "pink",
+                  icon: "âŠ˜"
+                }
+              ].map(stat => (
+                <div
+                  className={`stat-card ${stat.color}`}
+                  key={stat.title}
+                >
+                  <div className="stat-icon">
+                    {stat.icon}
+                  </div>
+
+                  <span>{stat.title}</span>
+                  <h2>{stat.value}</h2>
+                  <small>Gestion administrative</small>
+                </div>
+              ))}
+            </section>
+
+            {/* AJOUT APPAREIL */}
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ“± Enregistrer un appareil</h3>
+                <span>SQLite</span>
+              </div>
+

@@ -1,0 +1,150 @@
+﻿
+  function ouvrirForfait(forfait) {
+    setForfaitModifier(forfait);
+    setEditNomForfait(forfait.nom);
+    setEditVolume(String(forfait.volume));
+    setEditDuree(String(forfait.duree));
+    setEditPrix(String(forfait.prix));
+  }
+
+  async function enregistrerForfait(e) {
+    e.preventDefault();
+
+    if (!forfaitModifier) return;
+
+    const succes = await executer(
+      () => api(`/api/forfaits/${forfaitModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNomForfait,
+          volume: Number(editVolume),
+          duree: Number(editDuree),
+          prix: Number(editPrix)
+        })
+      }),
+      "Forfait modifiÃ© !"
+    );
+
+    if (succes) setForfaitModifier(null);
+  }
+
+  async function supprimerForfait(forfait) {
+    if (!window.confirm(
+      `Supprimer le forfait ${forfait.nom} ?`
+    )) return;
+
+    await executer(
+      () => api(`/api/forfaits/${forfait.id}`, {
+        method: "DELETE"
+      }),
+      "Forfait supprimÃ©."
+    );
+  }
+
+  // =====================================
+  // ABONNEMENTS
+  // =====================================
+
+  function abonnementActif(abonnement) {
+    const client = clients.find(
+      c => c.id === abonnement.client_id
+    );
+
+    return (
+      abonnement.statut === "actif" &&
+      client?.statut === "actif" &&
+      Number(abonnement.quota_restant) > 0 &&
+      new Date(abonnement.expiration).getTime() > maintenant
+    );
+  }
+
+  function statutAbonnement(abonnement) {
+    if (abonnement.statut === "suspendu") return "Suspendu";
+
+    const client = clients.find(
+      c => c.id === abonnement.client_id
+    );
+
+    if (client?.statut === "suspendu") {
+      return "Client suspendu";
+    }
+
+    if (
+      new Date(abonnement.expiration).getTime() <= maintenant
+    ) {
+      return "ExpirÃ©";
+    }
+
+    if (Number(abonnement.quota_restant) <= 0) {
+      return "Ã‰puisÃ©";
+    }
+
+    return "Actif";
+  }
+
+  const actifs = abonnements.filter(abonnementActif);
+
+  async function attribuerForfait(e) {
+    e.preventDefault();
+
+    const client = clients.find(
+      c => c.id === clientSelectionne
+    );
+
+    const forfait = forfaits.find(
+      f => f.id === forfaitSelectionne
+    );
+
+    if (!client || !forfait) {
+      alert("SÃ©lectionne un client et un forfait.");
+      return;
+    }
+
+    if (!window.confirm(
+      `Attribuer ${forfait.nom} Ã  ${client.nom} ?\n\n` +
+      `${forfait.volume} Go\n` +
+      `${forfait.duree} jours\n` +
+      `${formatPrix(forfait.prix)} FCFA`
+    )) return;
+
+    const succes = await executer(
+      () => api("/api/abonnements/attribuer", {
+        method: "POST",
+        body: JSON.stringify({
+          client_id: clientSelectionne,
+          forfait_id: forfaitSelectionne
+        })
+      }),
+      "Forfait attribuÃ© ou rechargÃ© avec succÃ¨s !"
+    );
+
+    if (succes) {
+      setClientSelectionne("");
+      setForfaitSelectionne("");
+    }
+  }
+
+  function ouvrirAbonnement(abonnement) {
+    setAbonnementModifier(abonnement);
+
+    setEditForfaitAbonnement(abonnement.forfait_id || "");
+    setEditQuota(String(abonnement.quota_restant));
+    setEditExpiration(formatDateInput(abonnement.expiration));
+    setEditStatutAbonnement(abonnement.statut);
+
+    setJoursAjoutes("");
+    setGoAjoutes("");
+  }
+
+  function calculerExpiration() {
+    if (!abonnementModifier) return null;
+
+    const date = editExpiration
+      ? new Date(editExpiration)
+      : new Date(abonnementModifier.expiration);
+
+    if (Number.isNaN(date.getTime())) return null;
+
+    const jours = Number(joursAjoutes) || 0;
+
+    if (jours <= 0) return date;

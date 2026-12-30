@@ -1,0 +1,1387 @@
+import { useState, useEffect } from "react";
+import "./App.css";
+
+const API = "http://localhost:3001";
+
+// =====================================
+// OUTILS
+// =====================================
+
+function lireStockage(cle) {
+  try {
+    const valeur = JSON.parse(localStorage.getItem(cle));
+    return Array.isArray(valeur) ? valeur : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatDate(date) {
+  if (!date) return "—";
+
+  const d = new Date(date);
+
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : d.toLocaleDateString("fr-FR");
+}
+
+function arrondirGo(nombre) {
+  return Math.round(nombre * 1000) / 1000;
+}
+
+async function api(repertoire, options = {}) {
+  const reponse = await fetch(`${API}${repertoire}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+
+  const resultat = await reponse.json();
+
+  if (!reponse.ok) {
+    throw new Error(resultat.erreur || "Erreur API");
+  }
+
+  return resultat;
+}
+
+// =====================================
+// APPLICATION
+// =====================================
+
+function App() {
+  const [page, setPage] = useState("Dashboard");
+
+  // =====================================
+  // CLIENTS SQLITE
+  // =====================================
+
+  const [clients, setClients] = useState([]);
+  const [chargementClients, setChargementClients] = useState(true);
+  const [erreurClients, setErreurClients] = useState("");
+  const [operationClient, setOperationClient] = useState(false);
+
+  const [nom, setNom] = useState("");
+  const [telephone, setTelephone] = useState("");
+
+  const [clientModifier, setClientModifier] = useState(null);
+  const [editNom, setEditNom] = useState("");
+  const [editTelephone, setEditTelephone] = useState("");
+  const [editStatut, setEditStatut] = useState("actif");
+
+  // =====================================
+  // FORFAITS SQLITE
+  // =====================================
+
+  const [forfaits, setForfaits] = useState([]);
+  const [chargementForfaits, setChargementForfaits] = useState(true);
+  const [erreurForfaits, setErreurForfaits] = useState("");
+  const [operationForfait, setOperationForfait] = useState(false);
+
+  const [nomForfait, setNomForfait] = useState("");
+  const [volume, setVolume] = useState("");
+  const [duree, setDuree] = useState("");
+  const [prix, setPrix] = useState("");
+
+  const [forfaitModifier, setForfaitModifier] = useState(null);
+  const [editNomForfait, setEditNomForfait] = useState("");
+  const [editVolume, setEditVolume] = useState("");
+  const [editDuree, setEditDuree] = useState("");
+  const [editPrix, setEditPrix] = useState("");
+
+  // =====================================
+  // ABONNEMENTS TEMPORAIREMENT LOCAUX
+  // =====================================
+
+  const [abonnements, setAbonnements] = useState(() =>
+    lireStockage("kjvpn_abonnements")
+  );
+
+  const [historique, setHistorique] = useState(() =>
+    lireStockage("kjvpn_historique")
+  );
+
+  const [clientSelectionne, setClientSelectionne] = useState("");
+  const [forfaitSelectionne, setForfaitSelectionne] = useState("");
+
+  const [abonnementModifier, setAbonnementModifier] = useState(null);
+  const [joursAjoutes, setJoursAjoutes] = useState("");
+  const [goAjoutes, setGoAjoutes] = useState("");
+
+  const [maintenant, setMaintenant] = useState(Date.now());
+
+  // =====================================
+  // CHARGEMENT SQLITE
+  // =====================================
+
+  async function chargerClients() {
+    try {
+      setErreurClients("");
+      const donnees = await api("/api/clients");
+      setClients(donnees);
+    } catch (erreur) {
+      setErreurClients(erreur.message);
+    } finally {
+      setChargementClients(false);
+    }
+  }
+
+  async function chargerForfaits() {
+    try {
+      setErreurForfaits("");
+      const donnees = await api("/api/forfaits");
+      setForfaits(donnees);
+    } catch (erreur) {
+      setErreurForfaits(erreur.message);
+    } finally {
+      setChargementForfaits(false);
+    }
+  }
+
+  useEffect(() => {
+    chargerClients();
+    chargerForfaits();
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => setMaintenant(Date.now()),
+      60000
+    );
+
+    return () => clearInterval(timer);
+  }, []);
+
+  // =====================================
+  // STOCKAGE LOCAL TEMPORAIRE
+  // =====================================
+
+  useEffect(() => {
+    localStorage.setItem(
+      "kjvpn_abonnements",
+      JSON.stringify(abonnements)
+    );
+  }, [abonnements]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "kjvpn_historique",
+      JSON.stringify(historique)
+    );
+  }, [historique]);
+
+  // =====================================
+  // GESTION CLIENTS
+  // =====================================
+
+  async function ajouterClient(e) {
+    e.preventDefault();
+    setOperationClient(true);
+
+    try {
+      await api("/api/clients", {
+        method: "POST",
+        body: JSON.stringify({
+          nom: nom.trim(),
+          telephone: telephone.trim()
+        })
+      });
+
+      setNom("");
+      setTelephone("");
+      await chargerClients();
+
+      alert("Client enregistré dans SQLite !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationClient(false);
+    }
+  }
+
+  function ouvrirModificationClient(client) {
+    setClientModifier(client);
+    setEditNom(client.nom);
+    setEditTelephone(client.telephone || "");
+    setEditStatut(client.statut || "actif");
+  }
+
+  async function enregistrerClient(e) {
+    e.preventDefault();
+
+    if (!clientModifier) return;
+
+    setOperationClient(true);
+
+    try {
+      await api(`/api/clients/${clientModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNom,
+          telephone: editTelephone,
+          statut: editStatut
+        })
+      });
+
+      setClientModifier(null);
+      await chargerClients();
+
+      alert("Client modifié avec succès !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationClient(false);
+    }
+  }
+
+  async function supprimerClient(id) {
+    const client = clients.find(c => c.id === id);
+
+    if (!window.confirm(
+      `Supprimer le client ${client?.nom || ""} ?`
+    )) return;
+
+    setOperationClient(true);
+
+    try {
+      await api(`/api/clients/${id}`, {
+        method: "DELETE"
+      });
+
+      await chargerClients();
+      alert("Client supprimé !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationClient(false);
+    }
+  }
+
+  // =====================================
+  // GESTION FORFAITS SQLITE
+  // =====================================
+
+  async function ajouterForfait(e) {
+    e.preventDefault();
+    setOperationForfait(true);
+
+    try {
+      await api("/api/forfaits", {
+        method: "POST",
+        body: JSON.stringify({
+          nom: nomForfait,
+          volume: Number(volume),
+          duree: Number(duree),
+          prix: Number(prix)
+        })
+      });
+
+      setNomForfait("");
+      setVolume("");
+      setDuree("");
+      setPrix("");
+
+      await chargerForfaits();
+
+      alert("Forfait enregistré dans SQLite !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationForfait(false);
+    }
+  }
+
+  function ouvrirModificationForfait(forfait) {
+    setForfaitModifier(forfait);
+    setEditNomForfait(forfait.nom);
+    setEditVolume(String(forfait.volume));
+    setEditDuree(String(forfait.duree));
+    setEditPrix(String(forfait.prix));
+  }
+
+  async function enregistrerForfait(e) {
+    e.preventDefault();
+
+    if (!forfaitModifier) return;
+
+    setOperationForfait(true);
+
+    try {
+      await api(`/api/forfaits/${forfaitModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNomForfait,
+          volume: Number(editVolume),
+          duree: Number(editDuree),
+          prix: Number(editPrix)
+        })
+      });
+
+      setForfaitModifier(null);
+      await chargerForfaits();
+
+      alert("Forfait modifié avec succès !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationForfait(false);
+    }
+  }
+
+  async function supprimerForfait(id) {
+    const forfait = forfaits.find(f => f.id === id);
+
+    if (!window.confirm(
+      `Supprimer le forfait ${forfait?.nom || ""} ?`
+    )) return;
+
+    setOperationForfait(true);
+
+    try {
+      await api(`/api/forfaits/${id}`, {
+        method: "DELETE"
+      });
+
+      await chargerForfaits();
+
+      alert("Forfait supprimé de SQLite !");
+    } catch (erreur) {
+      alert(erreur.message);
+    } finally {
+      setOperationForfait(false);
+    }
+  }
+
+  // =====================================
+  // ABONNEMENTS LOCAUX
+  // =====================================
+
+  function nomDuClient(id) {
+    return clients.find(c => c.id === id)?.nom ||
+      "Client supprimé";
+  }
+
+  function abonnementActif(a) {
+    return (
+      new Date(a.expiration).getTime() > maintenant &&
+      Number(a.quotaRestant) > 0
+    );
+  }
+
+  const actifs = abonnements.filter(abonnementActif);
+
+  function attribuerForfait(e) {
+    e.preventDefault();
+
+    const client = clients.find(
+      c => c.id === clientSelectionne
+    );
+
+    const forfait = forfaits.find(
+      f => f.id === forfaitSelectionne
+    );
+
+    if (!client || !forfait) {
+      alert("Sélectionnez un client et un forfait.");
+      return;
+    }
+
+    const actuel = abonnements.find(
+      a => a.clientId === client.id
+    );
+
+    const now = Date.now();
+
+    const expirationActuelle = actuel
+      ? new Date(actuel.expiration).getTime()
+      : 0;
+
+    const encoreValide =
+      actuel &&
+      Number.isFinite(expirationActuelle) &&
+      expirationActuelle > now;
+
+    const ancienQuota = encoreValide
+      ? Math.max(0, Number(actuel.quotaRestant) || 0)
+      : 0;
+
+    const nouveauQuota = arrondirGo(
+      ancienQuota + Number(forfait.volume)
+    );
+
+    const nouvelleExpiration =
+      now + Number(forfait.duree) * 86400000;
+
+    const expiration = encoreValide
+      ? Math.max(expirationActuelle, nouvelleExpiration)
+      : nouvelleExpiration;
+
+    const abonnement = {
+      id: actuel?.id || crypto.randomUUID(),
+      clientId: client.id,
+      quotaRestant: nouveauQuota,
+      expiration: new Date(expiration).toISOString(),
+      dernierForfait: forfait.nom,
+      modification: new Date().toISOString()
+    };
+
+    setAbonnements(previous => [
+      ...previous.filter(a => a.clientId !== client.id),
+      abonnement
+    ]);
+
+    setHistorique(previous => [
+      {
+        id: crypto.randomUUID(),
+        clientId: client.id,
+        clientNom: client.nom,
+        forfaitNom: forfait.nom,
+        volume: forfait.volume,
+        prix: forfait.prix,
+        date: new Date().toISOString(),
+        type: "Attribution"
+      },
+      ...previous
+    ]);
+
+    setClientSelectionne("");
+    setForfaitSelectionne("");
+    setMaintenant(Date.now());
+
+    alert(`Forfait attribué ! Quota : ${nouveauQuota} Go`);
+  }
+
+  function supprimerAbonnement(abonnement) {
+    if (!window.confirm(
+      "Supprimer cet abonnement ? Le client sera conservé."
+    )) return;
+
+    setAbonnements(previous =>
+      previous.filter(a => a.id !== abonnement.id)
+    );
+
+    setHistorique(previous => [
+      {
+        id: crypto.randomUUID(),
+        clientId: abonnement.clientId,
+        clientNom: nomDuClient(abonnement.clientId),
+        forfaitNom: "Abonnement supprimé",
+        volume: 0,
+        prix: 0,
+        date: new Date().toISOString(),
+        type: "Suppression"
+      },
+      ...previous
+    ]);
+
+    if (abonnementModifier?.id === abonnement.id) {
+      setAbonnementModifier(null);
+    }
+  }
+
+  function ouvrirGestion(abonnement) {
+    setAbonnementModifier(abonnement);
+    setJoursAjoutes("");
+    setGoAjoutes("");
+  }
+
+  function calculerExpiration() {
+    if (!abonnementModifier) return null;
+
+    const now = Date.now();
+
+    const ancienne = new Date(
+      abonnementModifier.expiration
+    ).getTime();
+
+    const base = Math.max(
+      now,
+      Number.isFinite(ancienne) ? ancienne : now
+    );
+
+    return new Date(
+      base + (Number(joursAjoutes) || 0) * 86400000
+    );
+  }
+
+  function enregistrerModification(e) {
+    e.preventDefault();
+
+    if (!abonnementModifier) return;
+
+    const jours = joursAjoutes === ""
+      ? 0
+      : Number(joursAjoutes);
+
+    const go = goAjoutes === ""
+      ? 0
+      : Number(goAjoutes);
+
+    if (
+      !Number.isInteger(jours) ||
+      jours < 0 ||
+      !Number.isFinite(go) ||
+      go < 0 ||
+      (jours === 0 && go === 0)
+    ) {
+      alert("Valeurs invalides.");
+      return;
+    }
+
+    const expiration = calculerExpiration();
+
+    const nouveauQuota = arrondirGo(
+      Number(abonnementModifier.quotaRestant) + go
+    );
+
+    setAbonnements(previous =>
+      previous.map(a =>
+        a.id === abonnementModifier.id
+          ? {
+              ...a,
+              quotaRestant: nouveauQuota,
+              expiration: expiration.toISOString(),
+              modification: new Date().toISOString()
+            }
+          : a
+      )
+    );
+
+    setHistorique(previous => [
+      {
+        id: crypto.randomUUID(),
+        clientId: abonnementModifier.clientId,
+        clientNom: nomDuClient(abonnementModifier.clientId),
+        forfaitNom: `Prolongation (+${jours} jours)`,
+        volume: go,
+        prix: 0,
+        date: new Date().toISOString(),
+        type: "Modification"
+      },
+      ...previous
+    ]);
+
+    setMaintenant(Date.now());
+    setAbonnementModifier(null);
+
+    alert("Abonnement modifié !");
+  }
+
+  // =====================================
+  // MENU
+  // =====================================
+
+  const menus = [
+    { icon: "◈", name: "Dashboard" },
+    { icon: "♧", name: "Gestion Clients" },
+    { icon: "▣", name: "Forfaits VPN" },
+    { icon: "◉", name: "Abonnements" },
+    { icon: "◇", name: "Appareils" },
+    { icon: "◎", name: "Serveurs VPN" },
+    { icon: "◈", name: "Vouchers" },
+    { icon: "⚙", name: "Paramètres" }
+  ];
+
+  const stats = [
+    {
+      title: "TOTAL CLIENTS",
+      value: clients.length,
+      icon: "♧",
+      color: "purple"
+    },
+    {
+      title: "ABONNEMENTS ACTIFS",
+      value: actifs.length,
+      icon: "◉",
+      color: "cyan"
+    },
+    {
+      title: "FORFAITS DISPONIBLES",
+      value: forfaits.length,
+      icon: "▣",
+      color: "pink"
+    },
+    {
+      title: "SERVEURS VPN",
+      value: 0,
+      icon: "◎",
+      color: "blue"
+    }
+  ];
+
+  // =====================================
+  // INTERFACE
+  // =====================================
+
+  return (
+    <div className="app">
+
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon">⚡</div>
+          <div>
+            <h1>KJVPN</h1>
+            <span>CONTROL CENTER</span>
+          </div>
+        </div>
+
+        <div className="menu-label">MENU PRINCIPAL</div>
+
+        <nav>
+          {menus.map(item => (
+            <button
+              key={item.name}
+              className={page === item.name ? "active" : ""}
+              onClick={() => setPage(item.name)}
+            >
+              <span className="menu-icon">{item.icon}</span>
+              {item.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="status-dot"></div>
+          Mode développement local
+        </div>
+      </aside>
+
+      <main className="main">
+
+        <header className="topbar">
+          <div>
+            <div className="breadcrumb">
+              KJVPN / CONTROL CENTER
+            </div>
+            <h2>{page}</h2>
+          </div>
+
+          <div className="admin-profile">
+            <div className="avatar">KJ</div>
+            <div>
+              <strong>Administrateur</strong>
+              <small>Super Admin</small>
+            </div>
+          </div>
+        </header>
+
+        {page === "Dashboard" && (
+          <>
+            <section className="welcome">
+              <div>
+                <span className="badge">● KJVPN SYSTEM</span>
+                <h1>Bienvenue dans votre espace KJVPN</h1>
+                <p>
+                  Gérez vos clients, forfaits et abonnements
+                  depuis une seule plateforme.
+                </p>
+              </div>
+              <div className="welcome-symbol">⚡</div>
+            </section>
+
+            <section className="stats-grid">
+              {stats.map(stat => (
+                <div
+                  className={`stat-card ${stat.color}`}
+                  key={stat.title}
+                >
+                  <div className="stat-icon">{stat.icon}</div>
+                  <span>{stat.title}</span>
+                  <h2>{stat.value}</h2>
+                  <small>Statistiques KJVPN</small>
+                </div>
+              ))}
+            </section>
+
+            <section className="dashboard-grid">
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>📊 Abonnements</h3>
+                  <span>État actuel (local)</span>
+                </div>
+                <div className="server-status">
+                  <h2>{actifs.length}</h2>
+                  <p>Abonnements actuellement actifs</p>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>🌐 Infrastructure VPN</h3>
+                  <span>État actuel</span>
+                </div>
+                <div className="server-status">
+                  <div className="server-icon">◎</div>
+                  <h3>Aucun serveur configuré</h3>
+                  <p>Infrastructure VPN non connectée.</p>
+                </div>
+              </div>
+            </section>
+
+            <section className="panel recent">
+              <div className="panel-header">
+                <h3>👥 Clients récents (SQLite)</h3>
+                <button onClick={() => setPage("Gestion Clients")}>
+                  Voir les clients →
+                </button>
+              </div>
+
+              {clients.length === 0 ? (
+                <div className="empty">Aucun client enregistré.</div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nom</th>
+                        <th>Téléphone</th>
+                        <th>Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {clients.slice(0, 5).map(c => (
+                        <tr key={c.id}>
+                          <td>{c.nom}</td>
+                          <td>{c.telephone || "—"}</td>
+                          <td>{c.statut}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        {page === "Gestion Clients" && (
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>👥 Gestion des clients — SQLite</h3>
+                <span>{clients.length} client(s)</span>
+              </div>
+
+              {erreurClients && (
+                <p style={{ color: "#ff6b8a" }}>
+                  Erreur de connexion : {erreurClients}
+                </p>
+              )}
+
+              <form className="client-form" onSubmit={ajouterClient}>
+                <input
+                  placeholder="Nom du client"
+                  value={nom}
+                  onChange={e => setNom(e.target.value)}
+                  required
+                />
+
+                <input
+                  placeholder="Téléphone"
+                  type="tel"
+                  value={telephone}
+                  onChange={e => setTelephone(e.target.value)}
+                />
+
+                <button type="submit" disabled={operationClient}>
+                  + Ajouter un client
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Liste des clients</h3>
+                <button onClick={chargerClients}>
+                  ↻ Actualiser
+                </button>
+              </div>
+
+              {chargementClients ? (
+                <div className="empty">Chargement des clients...</div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nom</th>
+                        <th>Téléphone</th>
+                        <th>Statut</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {clients.map(c => (
+                        <tr key={c.id}>
+                          <td>{c.nom}</td>
+                          <td>{c.telephone || "—"}</td>
+                          <td>
+                            <span className={
+                              c.statut === "actif"
+                                ? "client-active"
+                                : "kj-expired"
+                            }>
+                              {c.statut}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{
+                              display: "flex",
+                              gap: 8,
+                              flexWrap: "wrap"
+                            }}>
+                              <button
+                                className="kj-edit-btn"
+                                onClick={() => ouvrirModificationClient(c)}
+                              >
+                                ✏️ Modifier
+                              </button>
+                              <button
+                                className="delete-btn"
+                                disabled={operationClient}
+                                onClick={() => supprimerClient(c.id)}
+                              >
+                                Supprimer
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {clients.length === 0 && (
+                    <div className="empty">Aucun client enregistré.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {page === "Forfaits VPN" && (
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>📦 Gestion des forfaits — SQLite</h3>
+                <span>{forfaits.length} forfait(s)</span>
+              </div>
+
+              {erreurForfaits && (
+                <p style={{ color: "#ff6b8a" }}>
+                  Erreur de connexion : {erreurForfaits}
+                </p>
+              )}
+
+              <form className="client-form" onSubmit={ajouterForfait}>
+                <input
+                  placeholder="Nom du forfait"
+                  value={nomForfait}
+                  onChange={e => setNomForfait(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Volume (Go)"
+                  value={volume}
+                  min="0.01"
+                  step="0.01"
+                  onChange={e => setVolume(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Durée (jours)"
+                  value={duree}
+                  min="1"
+                  step="1"
+                  onChange={e => setDuree(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Prix (FCFA)"
+                  value={prix}
+                  min="0"
+                  step="1"
+                  onChange={e => setPrix(e.target.value)}
+                  required
+                />
+
+                <button type="submit" disabled={operationForfait}>
+                  + Créer le forfait
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Forfaits disponibles</h3>
+                <button onClick={chargerForfaits}>
+                  ↻ Actualiser
+                </button>
+              </div>
+
+              {chargementForfaits ? (
+                <div className="empty">Chargement des forfaits...</div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Forfait</th>
+                        <th>Volume</th>
+                        <th>Validité</th>
+                        <th>Prix</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {forfaits.map(f => (
+                        <tr key={f.id}>
+                          <td>{f.nom}</td>
+                          <td>{f.volume} Go</td>
+                          <td>{f.duree} jours</td>
+                          <td>
+                            {Number(f.prix).toLocaleString("fr-FR")} FCFA
+                          </td>
+                          <td>
+                            <div style={{
+                              display: "flex",
+                              gap: 8,
+                              flexWrap: "wrap"
+                            }}>
+                              <button
+                                className="kj-edit-btn"
+                                onClick={() => ouvrirModificationForfait(f)}
+                              >
+                                ✏️ Modifier
+                              </button>
+
+                              <button
+                                className="delete-btn"
+                                disabled={operationForfait}
+                                onClick={() => supprimerForfait(f.id)}
+                              >
+                                Supprimer
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {forfaits.length === 0 && (
+                    <div className="empty">Aucun forfait disponible.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {page === "Abonnements" && (
+          <section className="clients-page">
+            <div className="panel">
+              <div className="panel-header">
+                <h3>⚡ Attribuer un forfait</h3>
+                <span>Cumul automatique — stockage local</span>
+              </div>
+
+              <form className="client-form" onSubmit={attribuerForfait}>
+                <select
+                  className="kj-select"
+                  value={clientSelectionne}
+                  onChange={e => setClientSelectionne(e.target.value)}
+                  required
+                >
+                  <option value="">Sélectionner un client</option>
+                  {clients.filter(c => c.statut === "actif").map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.nom}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="kj-select"
+                  value={forfaitSelectionne}
+                  onChange={e => setForfaitSelectionne(e.target.value)}
+                  required
+                >
+                  <option value="">Sélectionner un forfait</option>
+                  {forfaits.map(f => (
+                    <option key={f.id} value={f.id}>
+                      {f.nom} — {f.volume} Go
+                    </option>
+                  ))}
+                </select>
+
+                <button type="submit">+ Attribuer le forfait</button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>📊 Abonnements clients</h3>
+                <span>{actifs.length} actif(s) — stockage local</span>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th>Dernier forfait</th>
+                      <th>Quota restant</th>
+                      <th>Expiration</th>
+                      <th>Statut</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {abonnements.map(a => (
+                      <tr key={a.id}>
+                        <td>{nomDuClient(a.clientId)}</td>
+                        <td>{a.dernierForfait}</td>
+                        <td>{a.quotaRestant} Go</td>
+                        <td>{formatDate(a.expiration)}</td>
+                        <td>
+                          <span className={
+                            abonnementActif(a)
+                              ? "client-active"
+                              : "kj-expired"
+                          }>
+                            {abonnementActif(a)
+                              ? "Actif"
+                              : "Expiré / Épuisé"}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{
+                            display: "flex",
+                            gap: 10,
+                            flexWrap: "wrap"
+                          }}>
+                            <button
+                              className="kj-edit-btn"
+                              onClick={() => ouvrirGestion(a)}
+                            >
+                              ✏️ Gérer
+                            </button>
+                            <button
+                              className="delete-btn"
+                              onClick={() => supprimerAbonnement(a)}
+                            >
+                              🗑️ Supprimer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {abonnements.length === 0 && (
+                  <div className="empty">Aucun abonnement attribué.</div>
+                )}
+              </div>
+            </div>
+
+            <div className="panel">
+              <h3>📜 Historique des opérations — stockage local</h3>
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th>Opération</th>
+                      <th>Volume ajouté</th>
+                      <th>Prix</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historique.map(h => (
+                      <tr key={h.id}>
+                        <td>{h.clientNom}</td>
+                        <td>{h.forfaitNom}</td>
+                        <td>+{h.volume} Go</td>
+                        <td>
+                          {Number(h.prix || 0).toLocaleString("fr-FR")} FCFA
+                        </td>
+                        <td>{formatDate(h.date)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {historique.length === 0 && (
+                  <div className="empty">Aucune opération enregistrée.</div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {![
+          "Dashboard",
+          "Gestion Clients",
+          "Forfaits VPN",
+          "Abonnements"
+        ].includes(page) && (
+          <section className="panel other-page">
+            <div className="page-symbol">⚡</div>
+            <h2>{page}</h2>
+            <p>Ce module sera développé prochainement.</p>
+          </section>
+        )}
+      </main>
+
+      {/* MODIFICATION CLIENT */}
+
+      {clientModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setClientModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier le client"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>✏️ Modifier le client</h2>
+              <button onClick={() => setClientModifier(null)}>✕</button>
+            </div>
+
+            <form onSubmit={enregistrerClient}>
+              <label>Nom du client</label>
+              <input
+                value={editNom}
+                onChange={e => setEditNom(e.target.value)}
+                required
+              />
+
+              <label>Téléphone</label>
+              <input
+                value={editTelephone}
+                onChange={e => setEditTelephone(e.target.value)}
+              />
+
+              <label>Statut du compte</label>
+              <select
+                className="kj-select"
+                value={editStatut}
+                onChange={e => setEditStatut(e.target.value)}
+              >
+                <option value="actif">Actif</option>
+                <option value="suspendu">Suspendu</option>
+              </select>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setClientModifier(null)}
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operationClient}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODIFICATION FORFAIT */}
+
+      {forfaitModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setForfaitModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier le forfait"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>📦 Modifier le forfait</h2>
+              <button onClick={() => setForfaitModifier(null)}>✕</button>
+            </div>
+
+            <form onSubmit={enregistrerForfait}>
+              <label>Nom du forfait</label>
+              <input
+                value={editNomForfait}
+                onChange={e => setEditNomForfait(e.target.value)}
+                required
+              />
+
+              <label>Volume (Go)</label>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={editVolume}
+                onChange={e => setEditVolume(e.target.value)}
+                required
+              />
+
+              <label>Durée (jours)</label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={editDuree}
+                onChange={e => setEditDuree(e.target.value)}
+                required
+              />
+
+              <label>Prix (FCFA)</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={editPrix}
+                onChange={e => setEditPrix(e.target.value)}
+                required
+              />
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setForfaitModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operationForfait}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODIFICATION ABONNEMENT */}
+
+      {abonnementModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setAbonnementModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Gérer l'abonnement"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>⚡ Gérer l'abonnement</h2>
+              <button onClick={() => setAbonnementModifier(null)}>✕</button>
+            </div>
+
+            <p className="kj-modal-client">
+              Client : <strong>{nomDuClient(abonnementModifier.clientId)}</strong>
+            </p>
+
+            <div className="kj-modal-info">
+              <div>
+                <span>Quota actuel</span>
+                <strong>{abonnementModifier.quotaRestant} Go</strong>
+              </div>
+              <div>
+                <span>Expiration actuelle</span>
+                <strong>{formatDate(abonnementModifier.expiration)}</strong>
+              </div>
+            </div>
+
+            <form onSubmit={enregistrerModification}>
+              <label>➕ Nombre de jours à ajouter</label>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                placeholder="Exemple : 20"
+                value={joursAjoutes}
+                onChange={e => setJoursAjoutes(e.target.value)}
+              />
+
+              <label>➕ Nombre de Go à ajouter</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Exemple : 5"
+                value={goAjoutes}
+                onChange={e => setGoAjoutes(e.target.value)}
+              />
+
+              <div className="kj-preview">
+                <h3>📊 Résultat après modification</h3>
+                <p>
+                  Nouvelle expiration :
+                  <strong>{formatDate(calculerExpiration())}</strong>
+                </p>
+                <p>
+                  Nouveau quota :
+                  <strong>
+                    {arrondirGo(
+                      Number(abonnementModifier.quotaRestant) +
+                      Math.max(0, Number(goAjoutes) || 0)
+                    )} Go
+                  </strong>
+                </p>
+              </div>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setAbonnementModifier(null)}
+                >
+                  Annuler
+                </button>
+                <button type="submit" className="kj-save">
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+
+export default App;

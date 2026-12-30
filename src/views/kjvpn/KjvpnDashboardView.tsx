@@ -1,0 +1,494 @@
+import { useMemo, useState } from 'react';
+import type {
+  KjvpnAdminPage,
+  KjvpnResellerPage,
+  KjvpnRole,
+  KjvpnState,
+} from '../../types/kjvpn';
+import { formatDateFr, formatFcfa, formatGo, getSubscriptionStatus } from '../../lib/kjvpnData';
+
+interface KjvpnDashboardViewProps {
+  role: KjvpnRole;
+  state: KjvpnState;
+  onNavigateAdmin: (page: KjvpnAdminPage) => void;
+  onNavigateReseller: (page: KjvpnResellerPage) => void;
+}
+
+export function KjvpnDashboardView({
+  role,
+  state,
+  onNavigateAdmin,
+  onNavigateReseller,
+}: KjvpnDashboardViewProps) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const activeReseller = useMemo(
+    () => state.resellers.find((r) => r.id === state.activeResellerId) || state.resellers[0],
+    [state.resellers, state.activeResellerId]
+  );
+
+  // Admin KPI calculations
+  const monthlyRevenueFcfa = useMemo(() => {
+    const voucherSum = state.vouchers
+      .filter((v) => v.statut === 'utilise' || v.statut === 'disponible')
+      .reduce((acc, v) => acc + v.prixFcfa, 0);
+    const subSum = state.subscriptions.reduce((acc, s) => {
+      const plan = state.plans.find((p) => p.id === s.planId);
+      return acc + (plan?.prixFcfa || 0);
+    }, 0);
+    return voucherSum + subSum;
+  }, [state.vouchers, state.subscriptions, state.plans]);
+
+  const activeClientsCount = useMemo(
+    () => state.clients.filter((c) => c.statut === 'actif').length,
+    [state.clients]
+  );
+
+  const availableVouchersCount = useMemo(
+    () => state.vouchers.filter((v) => v.statut === 'disponible').length,
+    [state.vouchers]
+  );
+
+  const onlineServersCount = useMemo(
+    () => state.servers.filter((s) => s.enLigne).length,
+    [state.servers]
+  );
+
+  // Reseller KPI calculations
+  const resellerClients = useMemo(
+    () =>
+      activeReseller
+        ? state.clients.filter((c) => c.resellerId === activeReseller.id)
+        : [],
+    [state.clients, activeReseller]
+  );
+
+  const resellerSubs = useMemo(
+    () =>
+      activeReseller
+        ? state.subscriptions.filter((s) => s.resellerId === activeReseller.id)
+        : [],
+    [state.subscriptions, activeReseller]
+  );
+
+  const resellerRemainingGo = activeReseller
+    ? Math.max(0, activeReseller.quotaTotalGo - activeReseller.quotaUtiliseGo)
+    : 0;
+
+  const resellerActiveSubs = resellerSubs.filter((s) => {
+    const c = state.clients.find((cl) => cl.id === s.clientId);
+    return getSubscriptionStatus(s, c?.statut) === 'Actif';
+  }).length;
+
+  const resellerAlertCount = resellerSubs.filter((s) => {
+    const daysLeft = (new Date(s.expiration).getTime() - Date.now()) / 86400000;
+    return s.quotaRestantGo <= 2 || daysLeft <= 3;
+  }).length;
+
+  // Smooth SVG area chart geometry
+  const series = state.bandwidthSeries;
+  const chartGeom = useMemo(() => {
+    const width = 960;
+    const height = 210;
+    const padTop = 18;
+    const padBottom = 26;
+    const padX = 16;
+    const maxVal = Math.max(100, ...series.map((p) => p.go)) * 1.12;
+    const usableW = width - padX * 2;
+    const usableH = height - padTop - padBottom;
+
+    const pts = series.map((p, idx) => {
+      const x = padX + (series.length <= 1 ? 0 : (idx / (series.length - 1)) * usableW);
+      const y = padTop + usableH - (p.go / maxVal) * usableH;
+      return { x, y, ...p };
+    });
+
+    const linePath = pts
+      .map((pt, i) => {
+        if (i === 0) return `M ${pt.x} ${pt.y}`;
+        const prev = pts[i - 1];
+        const cx = (prev.x + pt.x) / 2;
+        return `C ${cx} ${prev.y}, ${cx} ${pt.y}, ${pt.x} ${pt.y}`;
+      })
+      .join(' ');
+
+    const areaPath =
+      pts.length > 0
+        ? `${linePath} L ${pts[pts.length - 1].x} ${height - padBottom} L ${pts[0].x} ${height - padBottom} Z`
+        : '';
+
+    return { width, height, padBottom, pts, linePath, areaPath };
+  }, [series]);
+
+  const totalBandwidthGo = useMemo(
+    () => series.reduce((acc, p) => acc + p.go, 0),
+    [series]
+  );
+
+  const kpis =
+    role === 'admin'
+      ? [
+          {
+            label: 'Revenus mensuels',
+            value: formatFcfa(monthlyRevenueFcfa),
+            onClick: () => onNavigateAdmin('subscriptions'),
+          },
+          {
+            label: 'Clients actifs',
+            value: activeClientsCount.toLocaleString('fr-FR'),
+            onClick: () => onNavigateAdmin('clients'),
+          },
+          {
+            label: 'Vouchers disponibles',
+            value: availableVouchersCount.toLocaleString('fr-FR'),
+            onClick: () => onNavigateAdmin('vouchers'),
+          },
+          {
+            label: 'Serveurs en ligne',
+            value: `${onlineServersCount} / ${state.servers.length}`,
+            onClick: () => onNavigateAdmin('servers'),
+          },
+        ]
+      : [
+          {
+            label: 'Quota disponible',
+            value: formatGo(resellerRemainingGo),
+            onClick: () => onNavigateReseller('distribute'),
+          },
+          {
+            label: 'Mes clients',
+            value: resellerClients.length.toLocaleString('fr-FR'),
+            onClick: () => onNavigateReseller('clients'),
+          },
+          {
+            label: 'Abonnements actifs',
+            value: resellerActiveSubs.toLocaleString('fr-FR'),
+            onClick: () => onNavigateReseller('subscriptions'),
+          },
+          {
+            label: 'Alertes en cours',
+            value: resellerAlertCount.toLocaleString('fr-FR'),
+            onClick: () => onNavigateReseller('alerts'),
+          },
+        ];
+
+  const hoveredPoint = hoveredIdx !== null ? chartGeom.pts[hoveredIdx] : null;
+
+  return (
+    <div className="space-y-6">
+      {/* Unboxed 4-column KPI strip separated by hairline dividers */}
+      <section
+        aria-label="Indicateurs clés"
+        className="grid grid-cols-2 lg:grid-cols-4 py-2 sm:py-3 border-b border-[#1E293B]"
+      >
+        {kpis.map((kpi, idx) => (
+          <button
+            key={kpi.label}
+            type="button"
+            onClick={kpi.onClick}
+            className={`group text-center px-3 py-3 sm:py-4 transition-colors hover:bg-[#121821]/70 rounded-lg focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981] ${
+              idx > 0 ? 'lg:border-l lg:border-[#1E293B]' : ''
+            } ${idx % 2 === 1 ? 'border-l border-[#1E293B] lg:border-l' : ''}`}
+          >
+            <div className="text-xs text-[#94A3B8] mb-1.5">{kpi.label}</div>
+            <div className="text-xl sm:text-2xl font-bold text-[#F1F5F9] tabular-nums tracking-tight group-hover:text-[#10B981] transition-colors">
+              {kpi.value}
+            </div>
+          </button>
+        ))}
+      </section>
+
+      {/* Bandwidth Consumption Area Chart */}
+      <section className="rounded-2xl bg-[#121821] border border-[#1E293B] p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-semibold text-[#F1F5F9]">
+              Bande passante consommée
+            </h2>
+            <p className="text-xs text-[#94A3B8]">
+              {hoveredPoint
+                ? `Jour ${hoveredPoint.label} · ${formatGo(hoveredPoint.go)}`
+                : `Cumul 30 derniers jours · ${formatGo(totalBandwidthGo)}`}
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-[#10B981]">
+            {hoveredPoint ? formatGo(hoveredPoint.go) : `Pic ${formatGo(Math.max(...series.map((s) => s.go)))}`}
+          </span>
+        </div>
+
+        <div className="w-full overflow-hidden">
+          <svg
+            viewBox={`0 0 ${chartGeom.width} ${chartGeom.height}`}
+            className="w-full h-[180px] sm:h-[210px] block"
+            role="img"
+            aria-label="Courbe de bande passante consommée sur 30 jours"
+            onMouseLeave={() => setHoveredIdx(null)}
+          >
+            <defs>
+              <linearGradient id="kjvpnEmeraldFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#10B981" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+
+            {/* Subtle horizontal reference lines */}
+            {[0.25, 0.5, 0.75].map((ratio) => {
+              const y = 18 + (chartGeom.height - 44) * ratio;
+              return (
+                <line
+                  key={ratio}
+                  x1="16"
+                  x2={chartGeom.width - 16}
+                  y1={y}
+                  y2={y}
+                  stroke="#1E293B"
+                  strokeWidth="1"
+                />
+              );
+            })}
+
+            {chartGeom.areaPath && (
+              <path d={chartGeom.areaPath} fill="url(#kjvpnEmeraldFill)" />
+            )}
+            {chartGeom.linePath && (
+              <path
+                d={chartGeom.linePath}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+
+            {/* Interactive vertical crosshair & hover dot */}
+            {hoveredPoint && (
+              <>
+                <line
+                  x1={hoveredPoint.x}
+                  x2={hoveredPoint.x}
+                  y1={14}
+                  y2={chartGeom.height - chartGeom.padBottom}
+                  stroke="#334155"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                <circle
+                  cx={hoveredPoint.x}
+                  cy={hoveredPoint.y}
+                  r="4.5"
+                  fill="#0B0F14"
+                  stroke="#10B981"
+                  strokeWidth="2.5"
+                />
+              </>
+            )}
+
+            {/* X-axis day labels & hover hit zones */}
+            {chartGeom.pts.map((pt, i) => (
+              <g key={pt.label}>
+                <rect
+                  x={pt.x - 28}
+                  y={0}
+                  width={56}
+                  height={chartGeom.height}
+                  fill="transparent"
+                  onMouseEnter={() => setHoveredIdx(i)}
+                />
+                {i % 2 === 0 && (
+                  <text
+                    x={pt.x}
+                    y={chartGeom.height - 6}
+                    textAnchor="middle"
+                    fill={hoveredIdx === i ? '#E2E8F0' : '#64748B'}
+                    fontSize="11"
+                    className="font-mono"
+                  >
+                    J{pt.label}
+                  </text>
+                )}
+              </g>
+            ))}
+          </svg>
+        </div>
+      </section>
+
+      {/* Bottom high-density flat table */}
+      {role === 'admin' ? (
+        <section className="rounded-2xl bg-[#121821] border border-[#1E293B] overflow-hidden">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#1E293B] flex items-center justify-between gap-4">
+            <h2 className="text-sm font-semibold text-[#F1F5F9]">
+              Serveurs et revendeurs récents
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateAdmin('servers')}
+              className="text-xs font-medium text-[#10B981] hover:text-[#34D399] whitespace-nowrap shrink-0 transition-colors"
+            >
+              Gérer les serveurs
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#1E293B] text-xs font-medium text-[#94A3B8]">
+                  <th className="py-3 px-5 sm:px-6">Nom</th>
+                  <th className="py-3 px-4">Domaine / Identifiant</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4 text-right">Charge</th>
+                  <th className="py-3 px-4">Expiration</th>
+                  <th className="py-3 px-5 sm:px-6 text-right">Statut</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E293B] text-sm">
+                {state.servers.slice(0, 4).map((srv) => (
+                  <tr
+                    key={srv.id}
+                    onClick={() => onNavigateAdmin('servers')}
+                    className="hover:bg-[#171F2B] cursor-pointer transition-colors"
+                  >
+                    <td className="py-3 px-5 sm:px-6 font-medium text-[#F1F5F9] whitespace-nowrap">
+                      {srv.nom}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-[#CBD5E1] whitespace-nowrap">
+                      {srv.domaine}
+                    </td>
+                    <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">
+                      {srv.typeLabel}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
+                      {srv.chargePct} %
+                    </td>
+                    <td className="py-3 px-4 tabular-nums text-[#94A3B8] whitespace-nowrap">
+                      {formatDateFr(srv.expiration)}
+                    </td>
+                    <td className="py-3 px-5 sm:px-6 text-right whitespace-nowrap">
+                      <span
+                        className={`text-xs font-medium ${
+                          srv.enLigne ? 'text-[#10B981]' : 'text-[#DC2626]'
+                        }`}
+                      >
+                        {srv.enLigne ? 'En ligne' : 'Hors ligne'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+
+                {state.resellers.slice(0, 3).map((res) => {
+                  const pct =
+                    res.quotaTotalGo > 0
+                      ? Math.min(100, Math.round((res.quotaUtiliseGo / res.quotaTotalGo) * 100))
+                      : 0;
+                  return (
+                    <tr
+                      key={res.id}
+                      onClick={() => onNavigateAdmin('resellers')}
+                      className="hover:bg-[#171F2B] cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-5 sm:px-6 font-medium text-[#F1F5F9] whitespace-nowrap">
+                        {res.nom}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-xs text-[#CBD5E1] whitespace-nowrap">
+                        {res.identifiant}
+                      </td>
+                      <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">Revendeur</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
+                        {pct} %
+                      </td>
+                      <td className="py-3 px-4 tabular-nums text-[#94A3B8] whitespace-nowrap">
+                        {formatDateFr(res.expiration)}
+                      </td>
+                      <td className="py-3 px-5 sm:px-6 text-right whitespace-nowrap">
+                        <span
+                          className={`text-xs font-medium ${
+                            res.statut === 'actif' ? 'text-[#10B981]' : 'text-[#D97706]'
+                          }`}
+                        >
+                          {res.statut === 'actif' ? 'Actif' : 'Suspendu'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-2xl bg-[#121821] border border-[#1E293B] overflow-hidden">
+          <div className="px-5 sm:px-6 py-4 border-b border-[#1E293B] flex items-center justify-between gap-4">
+            <h2 className="text-sm font-semibold text-[#F1F5F9]">
+              Abonnements de mes clients
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigateReseller('distribute')}
+              className="text-xs font-medium text-[#10B981] hover:text-[#34D399] whitespace-nowrap shrink-0 transition-colors"
+            >
+              Distribuer des Go
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#1E293B] text-xs font-medium text-[#94A3B8]">
+                  <th className="py-3 px-5 sm:px-6">Client</th>
+                  <th className="py-3 px-4">Forfait</th>
+                  <th className="py-3 px-4 text-right">Quota restant</th>
+                  <th className="py-3 px-4">Expiration</th>
+                  <th className="py-3 px-5 sm:px-6 text-right">Statut</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1E293B] text-sm">
+                {resellerSubs.map((sub) => {
+                  const client = state.clients.find((c) => c.id === sub.clientId);
+                  const st = getSubscriptionStatus(sub, client?.statut);
+                  return (
+                    <tr
+                      key={sub.id}
+                      onClick={() => onNavigateReseller('subscriptions')}
+                      className="hover:bg-[#171F2B] cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-5 sm:px-6 font-medium text-[#F1F5F9] whitespace-nowrap">
+                        {client?.nom || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">{sub.planNom}</td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
+                        {formatGo(sub.quotaRestantGo)}
+                      </td>
+                      <td className="py-3 px-4 tabular-nums text-[#94A3B8] whitespace-nowrap">
+                        {formatDateFr(sub.expiration)}
+                      </td>
+                      <td className="py-3 px-5 sm:px-6 text-right whitespace-nowrap">
+                        <span
+                          className={`text-xs font-medium ${
+                            st === 'Actif'
+                              ? 'text-[#10B981]'
+                              : st === 'Suspendu' || st === 'Client suspendu'
+                              ? 'text-[#D97706]'
+                              : 'text-[#DC2626]'
+                          }`}
+                        >
+                          {st}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {resellerSubs.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 px-6 text-center text-sm text-[#94A3B8]">
+                      Aucun abonnement actif pour le moment.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,32 @@
+﻿                  <strong>
+                    {formatDate(appareilModifier.date_creation)}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setAppareilModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operation}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+export default App;

@@ -1,0 +1,150 @@
+﻿        api("/api/historique")
+      ]);
+
+      setClients(nouveauxClients);
+      setForfaits(nouveauxForfaits);
+      setAbonnements(nouveauxAbonnements);
+      setAppareils(nouveauxAppareils);
+      setHistorique(nouvelHistorique);
+
+      return true;
+
+    } catch (error) {
+      setErreurConnexion(error.message);
+      return false;
+
+    } finally {
+      setChargement(false);
+    }
+  }
+
+  useEffect(() => {
+    chargerDonnees();
+
+    const timer = setInterval(() => {
+      setMaintenant(Date.now());
+    }, 60000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  async function executer(action, message) {
+    if (operation) return false;
+
+    setOperation(true);
+
+    try {
+      await action();
+
+      const rechargeOk = await chargerDonnees();
+
+      if (!rechargeOk) {
+        alert(
+          "OpÃ©ration effectuÃ©e, mais l'actualisation a Ã©chouÃ©. " +
+          "VÃ©rifie la connexion au backend."
+        );
+
+        return true;
+      }
+
+      if (message) alert(message);
+
+      return true;
+
+    } catch (error) {
+      alert(error.message);
+      return false;
+
+    } finally {
+      setOperation(false);
+    }
+  }
+
+  // =====================================
+  // CLIENTS
+  // =====================================
+
+  async function ajouterClient(e) {
+    e.preventDefault();
+
+    const succes = await executer(
+      () => api("/api/clients", {
+        method: "POST",
+        body: JSON.stringify({ nom, telephone })
+      }),
+      "Client crÃ©Ã© avec succÃ¨s !"
+    );
+
+    if (succes) {
+      setNom("");
+      setTelephone("");
+    }
+  }
+
+  function ouvrirClient(client) {
+    setClientModifier(client);
+    setEditNom(client.nom);
+    setEditTelephone(client.telephone || "");
+    setEditStatutClient(client.statut);
+  }
+
+  async function enregistrerClient(e) {
+    e.preventDefault();
+
+    if (!clientModifier) return;
+
+    const succes = await executer(
+      () => api(`/api/clients/${clientModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNom,
+          telephone: editTelephone,
+          statut: editStatutClient
+        })
+      }),
+      "Client modifiÃ© avec succÃ¨s !"
+    );
+
+    if (succes) setClientModifier(null);
+  }
+
+  async function supprimerClient(client) {
+    if (!window.confirm(
+      `Supprimer dÃ©finitivement ${client.nom} ?`
+    )) return;
+
+    await executer(
+      () => api(`/api/clients/${client.id}`, {
+        method: "DELETE"
+      }),
+      "Client supprimÃ©."
+    );
+  }
+
+  // =====================================
+  // FORFAITS
+  // =====================================
+
+  async function ajouterForfait(e) {
+    e.preventDefault();
+
+    const succes = await executer(
+      () => api("/api/forfaits", {
+        method: "POST",
+        body: JSON.stringify({
+          nom: nomForfait,
+          volume: Number(volume),
+          duree: Number(duree),
+          prix: Number(prix)
+        })
+      }),
+      "Forfait crÃ©Ã© avec succÃ¨s !"
+    );
+
+    if (succes) {
+      setNomForfait("");
+      setVolume("");
+      setDuree("");
+      setPrix("");
+    }
+  }

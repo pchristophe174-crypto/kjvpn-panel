@@ -1,0 +1,150 @@
+﻿          statut: nouveauStatut
+        })
+      }),
+      `Statut de l'appareil : ${nouveauStatut}`
+    );
+  }
+
+  async function supprimerAppareil(appareil) {
+    if (!window.confirm(
+      `Supprimer dÃ©finitivement l'appareil ${appareil.nom} ?\n\n` +
+      "Le client sera conservÃ©."
+    )) return;
+
+    await executer(
+      () => api(`/api/appareils/${appareil.id}`, {
+        method: "DELETE"
+      }),
+      "Appareil supprimÃ©. Client conservÃ©."
+    );
+  }
+
+  const appareilsFiltres = appareils.filter(a => {
+    const recherche = rechercheAppareil.toLowerCase();
+
+    return (
+      a.nom.toLowerCase().includes(recherche) ||
+      a.identifiant.toLowerCase().includes(recherche) ||
+      (a.client_nom || "").toLowerCase().includes(recherche)
+    );
+  });
+
+  const appareilsAutorises = appareils.filter(
+    a => a.statut === "autorise"
+  ).length;
+
+  const appareilsBloques = appareils.filter(
+    a => a.statut === "bloque"
+  ).length;
+
+  // =====================================
+  // MENU
+  // =====================================
+
+  const menus = [
+    { icon: "â—ˆ", name: "Dashboard" },
+    { icon: "â™§", name: "Gestion Clients" },
+    { icon: "â–£", name: "Forfaits VPN" },
+    { icon: "â—‰", name: "Abonnements" },
+    { icon: "â—‡", name: "Appareils" },
+    { icon: "â—Ž", name: "Serveurs VPN" },
+    { icon: "â—ˆ", name: "Vouchers" },
+    { icon: "âš™", name: "ParamÃ¨tres" }
+  ];
+
+  const stats = [
+    {
+      title: "TOTAL CLIENTS",
+      value: clients.length,
+      icon: "â™§",
+      color: "purple"
+    },
+    {
+      title: "ABONNEMENTS ACTIFS",
+      value: actifs.length,
+      icon: "â—‰",
+      color: "cyan"
+    },
+    {
+      title: "FORFAITS DISPONIBLES",
+      value: forfaits.length,
+      icon: "â–£",
+      color: "pink"
+    },
+    {
+      title: "APPAREILS ENREGISTRÃ‰S",
+      value: appareils.length,
+      icon: "â—‡",
+      color: "blue"
+    }
+  ];
+
+  // =====================================
+  // INTERFACE
+  // =====================================
+
+  return (
+    <div className="app">
+
+      {/* MENU LATÃ‰RAL */}
+
+      <aside className="sidebar">
+
+        <div className="brand">
+          <div className="brand-icon">âš¡</div>
+
+          <div>
+            <h1>KJVPN</h1>
+            <span>CONTROL CENTER</span>
+          </div>
+        </div>
+
+        <div className="menu-label">
+          MENU PRINCIPAL
+        </div>
+
+        <nav>
+          {menus.map(item => (
+            <button
+              key={item.name}
+              className={page === item.name ? "active" : ""}
+              onClick={() => setPage(item.name)}
+            >
+              <span className="menu-icon">
+                {item.icon}
+              </span>
+
+              {item.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="status-dot"></div>
+          Mode dÃ©veloppement local
+        </div>
+
+      </aside>
+
+      {/* CONTENU PRINCIPAL */}
+
+      <main className="main">
+
+        <header className="topbar">
+
+          <div>
+            <div className="breadcrumb">
+              KJVPN / CONTROL CENTER
+            </div>
+
+            <h2>{page}</h2>
+          </div>
+
+          <div className="admin-profile">
+            <div className="avatar">KJ</div>
+
+            <div>
+              <strong>Administrateur</strong>
+              <small>Super Admin</small>
+            </div>
+          </div>

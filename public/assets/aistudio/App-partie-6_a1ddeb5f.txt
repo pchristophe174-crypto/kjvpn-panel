@@ -1,0 +1,150 @@
+﻿
+        </header>
+
+        {erreurConnexion && (
+          <section className="panel">
+            <p style={{ color: "#ff6b8a" }}>
+              âš ï¸ Erreur backend : {erreurConnexion}
+            </p>
+
+            <button onClick={chargerDonnees}>
+              RÃ©essayer
+            </button>
+          </section>
+        )}
+
+        {chargement && (
+          <section className="panel">
+            Chargement des donnÃ©es SQLite...
+          </section>
+        )}
+
+        {/* DASHBOARD */}
+
+        {page === "Dashboard" && (
+          <>
+            <section className="welcome">
+              <div>
+                <span className="badge">
+                  â— KJVPN SYSTEM
+                </span>
+
+                <h1>
+                  Bienvenue dans votre espace KJVPN
+                </h1>
+
+                <p>
+                  GÃ©rez vos clients, forfaits, abonnements
+                  et appareils depuis une seule plateforme.
+                </p>
+              </div>
+
+              <div className="welcome-symbol">
+                âš¡
+              </div>
+            </section>
+
+            <section className="stats-grid">
+              {stats.map(stat => (
+                <div
+                  className={`stat-card ${stat.color}`}
+                  key={stat.title}
+                >
+                  <div className="stat-icon">
+                    {stat.icon}
+                  </div>
+
+                  <span>{stat.title}</span>
+                  <h2>{stat.value}</h2>
+                  <small>Statistiques SQLite</small>
+                </div>
+              ))}
+            </section>
+
+            <section className="dashboard-grid">
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>ðŸ“Š Abonnements</h3>
+                  <span>SQLite</span>
+                </div>
+
+                <div className="server-status">
+                  <h2>{actifs.length}</h2>
+                  <p>Abonnements actuellement actifs</p>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>ðŸ“± Appareils VPN</h3>
+                  <span>SQLite</span>
+                </div>
+
+                <div className="server-status">
+                  <h2>{appareils.length}</h2>
+
+                  <p>
+                    {appareilsAutorises} autorisÃ©(s) â€”
+                    {" "}{appareilsBloques} bloquÃ©(s)
+                  </p>
+
+                  <button
+                    onClick={() => setPage("Appareils")}
+                  >
+                    GÃ©rer les appareils â†’
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="panel recent">
+              <div className="panel-header">
+                <h3>ðŸ‘¥ Clients rÃ©cents</h3>
+
+                <button onClick={() => setPage("Gestion Clients")}>
+                  Voir les clients â†’
+                </button>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nom</th>
+                      <th>TÃ©lÃ©phone</th>
+                      <th>Statut</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {clients.slice(0, 5).map(c => (
+                      <tr key={c.id}>
+                        <td>{c.nom}</td>
+                        <td>{c.telephone || "â€”"}</td>
+                        <td>{c.statut}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {clients.length === 0 && (
+                  <div className="empty">
+                    Aucun client enregistrÃ©.
+                  </div>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* GESTION CLIENTS */}
+
+        {page === "Gestion Clients" && (
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ‘¥ Gestion des clients â€” SQLite</h3>
+                <span>{clients.length} client(s)</span>
+              </div>
+

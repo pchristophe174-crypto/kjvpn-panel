@@ -1,0 +1,150 @@
+﻿            <form onSubmit={enregistrerForfait}>
+              <label>Nom du forfait</label>
+
+              <input
+                value={editNomForfait}
+                onChange={e => setEditNomForfait(e.target.value)}
+                required
+              />
+
+              <label>Volume (Go)</label>
+
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={editVolume}
+                onChange={e => setEditVolume(e.target.value)}
+                required
+              />
+
+              <label>DurÃ©e (jours)</label>
+
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={editDuree}
+                onChange={e => setEditDuree(e.target.value)}
+                required
+              />
+
+              <label>Prix (FCFA)</label>
+
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={editPrix}
+                onChange={e => setEditPrix(e.target.value)}
+                required
+              />
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setForfaitModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operation}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================
+          MODIFICATION ABONNEMENT
+      ===================================== */}
+
+      {abonnementModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setAbonnementModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="GÃ©rer l'abonnement"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>âš¡ GÃ©rer l'abonnement</h2>
+
+              <button
+                type="button"
+                onClick={() => setAbonnementModifier(null)}
+              >
+                âœ•
+              </button>
+            </div>
+
+            <p className="kj-modal-client">
+              Client :{" "}
+              <strong>{abonnementModifier.client_nom}</strong>
+            </p>
+
+            <div className="kj-modal-info">
+              <div>
+                <span>Quota actuel</span>
+                <strong>
+                  {abonnementModifier.quota_restant} Go
+                </strong>
+              </div>
+
+              <div>
+                <span>Expiration actuelle</span>
+                <strong>
+                  {formatDate(abonnementModifier.expiration)}
+                </strong>
+              </div>
+            </div>
+
+            <form onSubmit={enregistrerAbonnement}>
+              <label>Forfait associÃ©</label>
+
+              <select
+                className="kj-select"
+                value={editForfaitAbonnement}
+                onChange={e => setEditForfaitAbonnement(e.target.value)}
+              >
+                <option value="">Aucun forfait</option>
+
+                {forfaits.map(f => (
+                  <option key={f.id} value={f.id}>
+                    {f.nom}
+                  </option>
+                ))}
+              </select>
+
+              <label>Quota restant (Go)</label>
+
+              <input
+                type="number"
+                min="0"
+                step="0.001"
+                value={editQuota}
+                onChange={e => setEditQuota(e.target.value)}
+                required
+              />
+
+              <label>Ajouter des Go</label>
+
+              <input
+                type="number"
+                min="0"
+                step="0.001"
+                placeholder="Exemple : 5"
+                value={goAjoutes}
+                onChange={e => setGoAjoutes(e.target.value)}
+              />

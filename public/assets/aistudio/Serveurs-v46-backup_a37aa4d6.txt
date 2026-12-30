@@ -1,0 +1,571 @@
+import { useEffect, useState } from "react";
+
+const API = "http://localhost:3001/api/serveurs";
+
+async function requete(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.erreur || "Erreur du serveur");
+  }
+
+  return data;
+}
+
+function Serveurs() {
+  const [serveurs, setServeurs] = useState([]);
+  const [chargement, setChargement] = useState(true);
+  const [operation, setOperation] = useState(false);
+  const [erreur, setErreur] = useState("");
+
+  const [nom, setNom] = useState("");
+  const [adresse, setAdresse] = useState("");
+  const [pays, setPays] = useState("");
+  const [protocole, setProtocole] = useState("VLESS");
+  const [port, setPort] = useState("443");
+
+  const [recherche, setRecherche] = useState("");
+
+  const [serveurModifier, setServeurModifier] = useState(null);
+
+  const [editNom, setEditNom] = useState("");
+  const [editAdresse, setEditAdresse] = useState("");
+  const [editPays, setEditPays] = useState("");
+  const [editProtocole, setEditProtocole] = useState("VLESS");
+  const [editPort, setEditPort] = useState("443");
+  const [editStatut, setEditStatut] = useState("actif");
+
+  async function chargerServeurs() {
+    try {
+      setErreur("");
+
+      const data = await requete(API);
+      setServeurs(data);
+
+      return true;
+    } catch (error) {
+      setErreur(error.message);
+      return false;
+    } finally {
+      setChargement(false);
+    }
+  }
+
+  useEffect(() => {
+    chargerServeurs();
+  }, []);
+
+  async function executer(action, message) {
+    if (operation) return false;
+
+    setOperation(true);
+
+    try {
+      await action();
+      await chargerServeurs();
+
+      if (message) alert(message);
+
+      return true;
+    } catch (error) {
+      alert(error.message);
+      return false;
+    } finally {
+      setOperation(false);
+    }
+  }
+
+  async function ajouterServeur(e) {
+    e.preventDefault();
+
+    const succes = await executer(
+      () => requete(API, {
+        method: "POST",
+        body: JSON.stringify({
+          nom,
+          adresse,
+          pays,
+          protocole,
+          port: Number(port)
+        })
+      }),
+      "Serveur ajouté avec succès !"
+    );
+
+    if (succes) {
+      setNom("");
+      setAdresse("");
+      setPays("");
+      setProtocole("VLESS");
+      setPort("443");
+    }
+  }
+
+  function ouvrirModification(serveur) {
+    setServeurModifier(serveur);
+
+    setEditNom(serveur.nom);
+    setEditAdresse(serveur.adresse);
+    setEditPays(serveur.pays);
+    setEditProtocole(serveur.protocole);
+    setEditPort(String(serveur.port));
+    setEditStatut(serveur.statut);
+  }
+
+  async function enregistrerModification(e) {
+    e.preventDefault();
+
+    if (!serveurModifier) return;
+
+    const succes = await executer(
+      () => requete(`${API}/${serveurModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNom,
+          adresse: editAdresse,
+          pays: editPays,
+          protocole: editProtocole,
+          port: Number(editPort),
+          statut: editStatut
+        })
+      }),
+      "Serveur modifié avec succès !"
+    );
+
+    if (succes) setServeurModifier(null);
+  }
+
+  async function changerStatut(serveur) {
+    const nouveauStatut =
+      serveur.statut === "actif" ? "inactif" : "actif";
+
+    const action =
+      nouveauStatut === "actif" ? "Activer" : "Désactiver";
+
+    if (!window.confirm(`${action} ${serveur.nom} ?`)) return;
+
+    await executer(
+      () => requete(`${API}/${serveur.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          statut: nouveauStatut
+        })
+      }),
+      `Serveur ${nouveauStatut}.`
+    );
+  }
+
+  async function supprimerServeur(serveur) {
+    if (!window.confirm(
+      `Supprimer définitivement le serveur ${serveur.nom} ?`
+    )) return;
+
+    await executer(
+      () => requete(`${API}/${serveur.id}`, {
+        method: "DELETE"
+      }),
+      "Serveur supprimé avec succès."
+    );
+  }
+
+  const serveursFiltres = serveurs.filter(serveur => {
+    const texte = recherche.toLowerCase();
+
+    return (
+      serveur.nom.toLowerCase().includes(texte) ||
+      serveur.adresse.toLowerCase().includes(texte) ||
+      serveur.pays.toLowerCase().includes(texte) ||
+      serveur.protocole.toLowerCase().includes(texte)
+    );
+  });
+
+  const actifs = serveurs.filter(
+    serveur => serveur.statut === "actif"
+  ).length;
+
+  const inactifs = serveurs.filter(
+    serveur => serveur.statut === "inactif"
+  ).length;
+
+  return (
+    <section className="clients-page">
+
+      {/* EN-TÊTE */}
+
+      <section className="welcome">
+        <div>
+          <span className="badge">
+            ● KJVPN SERVER MANAGER
+          </span>
+
+          <h1>Gestion des serveurs VPN</h1>
+
+          <p>
+            Administrez vos serveurs VPN depuis votre
+            panneau KJVPN.
+          </p>
+        </div>
+
+        <div className="welcome-symbol">◎</div>
+      </section>
+
+      {/* STATISTIQUES */}
+
+      <section className="stats-grid">
+        {[
+          {
+            title: "TOTAL SERVEURS",
+            value: serveurs.length,
+            color: "purple"
+          },
+          {
+            title: "SERVEURS ACTIFS",
+            value: actifs,
+            color: "cyan"
+          },
+          {
+            title: "SERVEURS INACTIFS",
+            value: inactifs,
+            color: "pink"
+          }
+        ].map(stat => (
+          <div
+            className={`stat-card ${stat.color}`}
+            key={stat.title}
+          >
+            <div className="stat-icon">◎</div>
+
+            <span>{stat.title}</span>
+            <h2>{stat.value}</h2>
+            <small>Gestion administrative SQLite</small>
+          </div>
+        ))}
+      </section>
+
+      {/* ERREURS */}
+
+      {erreur && (
+        <div className="panel">
+          <p style={{ color: "#ff6b8a" }}>
+            Erreur backend : {erreur}
+          </p>
+
+          <button onClick={chargerServeurs}>
+            Réessayer
+          </button>
+        </div>
+      )}
+
+      {/* AJOUT */}
+
+      <div className="panel">
+        <div className="panel-header">
+          <h3>Ajouter un serveur VPN</h3>
+          <span>SQLite</span>
+        </div>
+
+        <form
+          className="client-form"
+          onSubmit={ajouterServeur}
+        >
+          <input
+            placeholder="Nom du serveur"
+            value={nom}
+            onChange={e => setNom(e.target.value)}
+            required
+          />
+
+          <input
+            placeholder="Adresse IP ou domaine"
+            value={adresse}
+            onChange={e => setAdresse(e.target.value)}
+            required
+          />
+
+          <input
+            placeholder="Pays"
+            value={pays}
+            onChange={e => setPays(e.target.value)}
+            required
+          />
+
+          <select
+            className="kj-select"
+            value={protocole}
+            onChange={e => setProtocole(e.target.value)}
+          >
+            <option value="VLESS">VLESS</option>
+            <option value="VMess">VMess</option>
+            <option value="Trojan">Trojan</option>
+            <option value="WireGuard">WireGuard</option>
+            <option value="OpenVPN">OpenVPN</option>
+          </select>
+
+          <input
+            type="number"
+            min="1"
+            max="65535"
+            placeholder="Port"
+            value={port}
+            onChange={e => setPort(e.target.value)}
+            required
+          />
+
+          <button
+            type="submit"
+            disabled={operation}
+          >
+            + Ajouter le serveur
+          </button>
+        </form>
+
+        <p style={{
+          marginTop: 15,
+          opacity: 0.7,
+          fontSize: 13
+        }}>
+          Le statut du serveur est actuellement administratif.
+          Il ne vérifie pas encore une connexion VPN réelle.
+        </p>
+      </div>
+
+      {/* LISTE */}
+
+      <div className="panel">
+        <div className="panel-header">
+          <h3>Serveurs enregistrés</h3>
+
+          <button
+            onClick={chargerServeurs}
+            disabled={operation}
+          >
+            Actualiser
+          </button>
+        </div>
+
+        <input
+          style={{
+            width: "100%",
+            padding: 14,
+            marginBottom: 20,
+            borderRadius: 10,
+            background: "#101226",
+            border: "1px solid #35345a",
+            color: "white",
+            boxSizing: "border-box"
+          }}
+          placeholder="Rechercher un serveur..."
+          value={recherche}
+          onChange={e => setRecherche(e.target.value)}
+        />
+
+        <div className="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Adresse</th>
+                <th>Pays</th>
+                <th>Protocole</th>
+                <th>Port</th>
+                <th>Statut</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {serveursFiltres.map(serveur => (
+                <tr key={serveur.id}>
+                  <td>
+                    <strong>{serveur.nom}</strong>
+                  </td>
+
+                  <td>{serveur.adresse}</td>
+                  <td>{serveur.pays}</td>
+                  <td>{serveur.protocole}</td>
+                  <td>{serveur.port}</td>
+
+                  <td>
+                    <span className={
+                      serveur.statut === "actif"
+                        ? "client-active"
+                        : "kj-expired"
+                    }>
+                      {serveur.statut === "actif"
+                        ? "Actif"
+                        : "Inactif"}
+                    </span>
+                  </td>
+
+                  <td>
+                    <div style={{
+                      display: "flex",
+                      gap: 8,
+                      flexWrap: "wrap"
+                    }}>
+                      <button
+                        className="kj-edit-btn"
+                        disabled={operation}
+                        onClick={() => ouvrirModification(serveur)}
+                      >
+                        Modifier
+                      </button>
+
+                      <button
+                        className="kj-edit-btn"
+                        disabled={operation}
+                        onClick={() => changerStatut(serveur)}
+                      >
+                        {serveur.statut === "actif"
+                          ? "Désactiver"
+                          : "Activer"}
+                      </button>
+
+                      <button
+                        className="delete-btn"
+                        disabled={operation}
+                        onClick={() => supprimerServeur(serveur)}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {chargement && (
+            <div className="empty">
+              Chargement des serveurs...
+            </div>
+          )}
+
+          {!chargement && serveursFiltres.length === 0 && (
+            <div className="empty">
+              Aucun serveur trouvé.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MODIFICATION */}
+
+      {serveurModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setServeurModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier le serveur VPN"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>Modifier le serveur VPN</h2>
+
+              <button
+                type="button"
+                onClick={() => setServeurModifier(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={enregistrerModification}>
+              <label>Nom du serveur</label>
+
+              <input
+                value={editNom}
+                onChange={e => setEditNom(e.target.value)}
+                required
+              />
+
+              <label>Adresse IP ou domaine</label>
+
+              <input
+                value={editAdresse}
+                onChange={e => setEditAdresse(e.target.value)}
+                required
+              />
+
+              <label>Pays</label>
+
+              <input
+                value={editPays}
+                onChange={e => setEditPays(e.target.value)}
+                required
+              />
+
+              <label>Protocole</label>
+
+              <select
+                className="kj-select"
+                value={editProtocole}
+                onChange={e => setEditProtocole(e.target.value)}
+              >
+                <option value="VLESS">VLESS</option>
+                <option value="VMess">VMess</option>
+                <option value="Trojan">Trojan</option>
+                <option value="WireGuard">WireGuard</option>
+                <option value="OpenVPN">OpenVPN</option>
+              </select>
+
+              <label>Port</label>
+
+              <input
+                type="number"
+                min="1"
+                max="65535"
+                value={editPort}
+                onChange={e => setEditPort(e.target.value)}
+                required
+              />
+
+              <label>Statut</label>
+
+              <select
+                className="kj-select"
+                value={editStatut}
+                onChange={e => setEditStatut(e.target.value)}
+              >
+                <option value="actif">Actif</option>
+                <option value="inactif">Inactif</option>
+              </select>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setServeurModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operation}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default Serveurs;

@@ -1,0 +1,150 @@
+﻿
+              <label>Date d'expiration</label>
+
+              <input
+                type="datetime-local"
+                value={editExpiration}
+                onChange={e => setEditExpiration(e.target.value)}
+                required
+              />
+
+              <label>Ajouter des jours</label>
+
+              <input
+                type="number"
+                min="0"
+                step="1"
+                placeholder="Exemple : 20"
+                value={joursAjoutes}
+                onChange={e => setJoursAjoutes(e.target.value)}
+              />
+
+              <label>Statut de l'abonnement</label>
+
+              <select
+                className="kj-select"
+                value={editStatutAbonnement}
+                onChange={e => setEditStatutAbonnement(e.target.value)}
+              >
+                <option value="actif">Actif</option>
+                <option value="suspendu">Suspendu</option>
+              </select>
+
+              <div className="kj-preview">
+                <h3>ðŸ“Š RÃ©sultat aprÃ¨s modification</h3>
+
+                <p>
+                  Nouveau quota :{" "}
+                  <strong>
+                    {arrondirGo(
+                      (Number(editQuota) || 0) +
+                      Math.max(0, Number(goAjoutes) || 0)
+                    )} Go
+                  </strong>
+                </p>
+
+                <p>
+                  Nouvelle expiration :{" "}
+                  <strong>
+                    {formatDate(calculerExpiration())}
+                  </strong>
+                </p>
+              </div>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setAbonnementModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operation}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================
+          MODIFICATION APPAREIL
+      ===================================== */}
+
+      {appareilModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setAppareilModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier l'appareil"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>ðŸ“± GÃ©rer l'appareil</h2>
+
+              <button
+                type="button"
+                onClick={() => setAppareilModifier(null)}
+              >
+                âœ•
+              </button>
+            </div>
+
+            <p className="kj-modal-client">
+              Client :{" "}
+              <strong>{appareilModifier.client_nom}</strong>
+            </p>
+
+            <form onSubmit={enregistrerAppareil}>
+              <label>Nom de l'appareil</label>
+
+              <input
+                value={editNomAppareil}
+                onChange={e => setEditNomAppareil(e.target.value)}
+                required
+              />
+
+              <label>Identifiant de l'appareil</label>
+
+              <input
+                value={editIdentifiantAppareil}
+                onChange={e => setEditIdentifiantAppareil(e.target.value)}
+                required
+              />
+
+              <label>Autorisation de l'appareil</label>
+
+              <select
+                className="kj-select"
+                value={editStatutAppareil}
+                onChange={e => setEditStatutAppareil(e.target.value)}
+              >
+                <option value="autorise">
+                  âœ“ AutorisÃ©
+                </option>
+
+                <option value="bloque">
+                  âŠ˜ BloquÃ©
+                </option>
+              </select>
+
+              <div className="kj-preview">
+                <h3>ðŸ“Š Informations</h3>
+
+                <p>
+                  Client :{" "}
+                  <strong>{appareilModifier.client_nom}</strong>
+                </p>
+
+                <p>
+                  EnregistrÃ© le :{" "}

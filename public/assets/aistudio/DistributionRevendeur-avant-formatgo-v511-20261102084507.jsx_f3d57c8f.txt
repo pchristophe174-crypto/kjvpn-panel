@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useState } from "react";
+
+const API = "http://localhost:3001/api/revendeur";
+
+const couleurs = {
+  fond: "#070914",
+  carte: "#111629",
+  violet: "#a78bfa",
+  bleu: "#38bdf8",
+  vert: "#34d399",
+  rouge: "#fb7185",
+  secondaire: "#94a3b8",
+  bordure: "rgba(139,92,246,0.3)"
+};
+
+const styles = {
+  carte: {
+    background: couleurs.carte,
+    border: `1px solid ${couleurs.bordure}`,
+    borderRadius: 18,
+    padding: 24,
+    marginBottom: 22,
+    boxShadow: "0 10px 35px rgba(0,0,0,0.2)"
+  },
+  champ: {
+    width: "100%",
+    padding: 13,
+    marginTop: 8,
+    borderRadius: 12,
+    border: `1px solid ${couleurs.bordure}`,
+    background: "#080d1c",
+    color: "white",
+    boxSizing: "border-box",
+    outline: "none"
+  },
+  bouton: {
+    padding: "12px 18px",
+    borderRadius: 12,
+    border: "1px solid rgba(167,139,250,0.4)",
+    background: "linear-gradient(90deg,#7138d8,#2563eb)",
+    color: "white",
+    fontWeight: "bold",
+    cursor: "pointer"
+  }
+};
+
+async function api(chemin, options = {}) {
+  const reponse = await fetch(`${API}${chemin}`, {
+    ...options,
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+
+  const texte = await reponse.text();
+
+  let donnees;
+
+  try {
+    donnees = texte ? JSON.parse(texte) : {};
+  } catch {
+    throw new Error("Réponse invalide du serveur.");
+  }
+
+  if (!reponse.ok) {
+    throw new Error(
+      donnees.erreur || "Erreur de communication avec le serveur."
+    );
+  }
+
+  return donnees;
+}
+
+function CarteStatistique({ titre, valeur, couleur }) {
+  return (
+    <div style={styles.carte}>
+      <div
+        style={{
+          color: couleurs.secondaire,
+          fontSize: 13,
+          fontWeight: 700,
+          letterSpacing: 1
+        }}
+      >
+        {titre}
+      </div>
+
+      <h2
+        style={{
+          color: couleur || couleurs.bleu,
+          fontSize: 27,
+          marginBottom: 0
+        }}
+      >
+        {valeur}
+      </h2>
+    </div>
+  );
+}
+
+export default function DistributionRevendeur({
+  onDistribution
+}) {
+  const [profil, setProfil] = useState(null);
+  const [clients, setClients] = useState([]);
+  const [historique, setHistorique] = useState([]);
+
+  const [chargement, setChargement] = useState(true);
+  const [operation, setOperation] = useState(false);
+
+  const [erreur, setErreur] = useState("");
+  const [message, setMessage] = useState("");
+
+  const [clientId, setClientId] = useState("");
+  const [quantite, setQuantite] = useState("");
+  const [duree, setDuree] = useState("30");
+
+  const [recherche, setRecherche] = useState("");
+
+  const chargerDonnees = useCallback(async () => {
+    setChargement(true);
+
+    try {
+      const [nouveauProfil, nouveauxClients, nouvelHistorique] =
+        await Promise.all([
+          api("/moi"),
+          api("/clients"),
+          api("/distribution/historique")
+        ]);
+
+      setProfil(nouveauProfil);
+      setClients(nouveauxClients);
+      setHistorique(nouvelHistorique);
+      setErreur("");
+    } catch (error) {
+      setErreur(error.message);
+    } finally {
+      setChargement(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    chargerDonnees();
+  }, [chargerDonnees]);
+
+  async function distribuer(e) {
+    e.preventDefault();
+
+    if (operation) return;
+
+    const client = clients.find(
+      (c) => c.id === clientId
+    );
+
+    if (!client) {
+      setErreur("Sélectionne un client.");
+      return;
+    }
+
+    const go = Number(quantite);
+    const jours = Number(duree);
+
+    if (
+      !Number.isFinite(go) ||
+      go <= 0 ||
+      !Number.isInteger(jours) ||
+      jours < 1
+    ) {
+      setErreur("Quantité ou durée invalide.");
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `Confirmer l'attribution de ${go} Go pour ${jours} jours au client ${client.nom} ?`
+      )
+    ) {
+      return;
+    }
+
+    setOperation(true);
+    setErreur("");
+    setMessage("");
+
+    try {
+      const resultat = await api("/distribution", {
+        method: "POST",
+        body: JSON.stringify({
+          client_id: clientId,
+          quantite_go: go,
+          duree_jours: jours
+        })
+      });
+
+      setMessage(
+        `${resultat.quantite_go} Go attribués à ${resultat.client.nom}. Nouveau stock : ${resultat.stock_apres} Go.`
+      );
+
+      setQuantite("");
+
+      await chargerDonnees();
+
+      if (onDistribution) {
+        onDistribution();
+      }
+    } catch (error) {
+      setErreur(error.message);
+    } finally {
+      setOperation(false);
+    }
+  }
+
+  const stock = Number(profil?.stock_go || 0);
+
+  const totalDistribue = historique.reduce(
+    (total, d) => total + Number(d.quantite_go || 0),
+    0
+  );
+
+  const clientsActifs = clients.filter(
+    (c) => c.statut === "actif"
+  );
+
+  const historiqueFiltre = historique.filter((d) =>
+    String(d.client_nom || "")
+      .toLowerCase()
+      .includes(recherche.toLowerCase())
+  );
+
+  return (
+    <div>
+      <div style={{ marginBottom: 25 }}>
+        <div
+          style={{
+            color: couleurs.bleu,
+            fontSize: 12,
+            fontWeight: 800,
+            letterSpacing: 3
+          }}
+        >
+          KJVPN FUTURISTE • FORFAITS DATA PRO
+        </div>
+
+        <p style={{ color: couleurs.secondaire }}>
+          Distribue des volumes personnalisés à tes propres clients.
+          Chaque attribution diminue automatiquement ton stock.
+        </p>
+      </div>
+
+      {erreur && (
+        <div
+          role="alert"
+          style={{
+            ...styles.carte,
+            background: "#451a24",
+            color: "#fecaca"
+          }}
+        >
+          {erreur}
+        </div>
+      )}
+
+      {message && (
+        <div
+          role="status"
+          style={{
+            ...styles.carte,
+            background: "#064e3b",
+            color: "#a7f3d0"
+          }}
+        >
+          {message}
+        </div>
+      )}
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns:
+            "repeat(auto-fit,minmax(190px,1fr))",
+          gap: 16
+        }}
+      >
+        <CarteStatistique
+          titre="STOCK DISPONIBLE"
+          valeur={
+            chargement
+              ? "..."
+              : `${stock.toFixed(3)} Go`
+          }
+          couleur={couleurs.bleu}
+        />
+
+        <CarteStatistique
+          titre="TOTAL GO DISTRIBUÉS"
+          valeur={`${totalDistribue.toFixed(3)} Go`}
+          couleur={couleurs.violet}
+        />
+
+        <CarteStatistique
+          titre="CLIENTS ACTIFS"
+          valeur={clientsActifs.length}
+          couleur={couleurs.vert}
+        />
+
+        <CarteStatistique
+          titre="OPÉRATIONS RÉCENTES"
+          valeur={historique.length}
+          couleur="#fbbf24"
+        />
+      </div>
+
+      <div style={styles.carte}>
+        <h2 style={{ marginTop: 0 }}>
+          ⚡ Attribuer un forfait Data
+        </h2>
+
+        <p style={{ color: couleurs.secondaire }}>
+          Choisis un client, un volume de Go et une durée.
+          Les recharges cumulent les Go et prolongent la validité.
+        </p>
+
+        <form
+          onSubmit={distribuer}
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fit,minmax(210px,1fr))",
+            gap: 15
+          }}
+        >
+          <label>
+            Client bénéficiaire
+
+            <select
+              style={styles.champ}
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              required
+            >
+              <option value="">Sélectionner un client</option>
+
+              {clientsActifs.map((client) => (
+                <option
+                  key={client.id}
+                  value={client.id}
+                >
+                  {client.nom}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Quantité de Go
+
+            <input
+              type="number"
+              min="0.001"
+              max="1000000"
+              step="0.001"
+              placeholder="Exemple : 7"
+              style={styles.champ}
+              value={quantite}
+              onChange={(e) => setQuantite(e.target.value)}
+              required
+            />
+          </label>
+
+          <label>
+            Durée de validité
+
+            <select
+              style={styles.champ}
+              value={duree}
+              onChange={(e) => setDuree(e.target.value)}
+            >
+              <option value="1">1 jour</option>
+              <option value="3">3 jours</option>
+              <option value="7">7 jours</option>
+              <option value="15">15 jours</option>
+              <option value="30">30 jours</option>
+              <option value="60">60 jours</option>
+              <option value="90">90 jours</option>
+              <option value="365">365 jours</option>
+            </select>
+          </label>
+
+          <button
+            disabled={operation || chargement}
+            style={{
+              ...styles.bouton,
+              alignSelf: "end",
+              minHeight: 48
+            }}
+          >
+            {operation
+              ? "Distribution en cours..."
+              : "＋ Attribuer les Go"}
+          </button>
+        </form>
+
+        <p
+          style={{
+            marginTop: 18,
+            color: couleurs.secondaire,
+            fontSize: 13
+          }}
+        >
+          Stock actuellement disponible :
+          <strong style={{ color: couleurs.bleu }}>
+            {" "}{stock.toFixed(3)} Go
+          </strong>
+        </p>
+      </div>
+
+      <div style={styles.carte}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 15
+          }}
+        >
+          <h2 style={{ marginTop: 0 }}>
+            ◈ Historique des distributions
+          </h2>
+
+          <button
+            type="button"
+            style={styles.bouton}
+            onClick={chargerDonnees}
+            disabled={chargement || operation}
+          >
+            ↻ Actualiser
+          </button>
+        </div>
+
+        <input
+          style={{
+            ...styles.champ,
+            maxWidth: 400,
+            marginBottom: 20
+          }}
+          placeholder="Rechercher un client..."
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+        />
+
+        {chargement ? (
+          <p>Chargement...</p>
+        ) : historiqueFiltre.length === 0 ? (
+          <p style={{ color: couleurs.secondaire }}>
+            Aucune distribution enregistrée.
+          </p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table
+              style={{
+                width: "100%",
+                minWidth: 800,
+                borderCollapse: "collapse"
+              }}
+            >
+              <thead>
+                <tr style={{ color: couleurs.bleu }}>
+                  <th style={{ padding: 12 }}>CLIENT</th>
+                  <th style={{ padding: 12 }}>TYPE</th>
+                  <th style={{ padding: 12 }}>GO</th>
+                  <th style={{ padding: 12 }}>DURÉE</th>
+                  <th style={{ padding: 12 }}>STOCK APRÈS</th>
+                  <th style={{ padding: 12 }}>DATE</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {historiqueFiltre.map((d) => (
+                  <tr
+                    key={d.id}
+                    style={{
+                      borderTop:
+                        `1px solid ${couleurs.bordure}`
+                    }}
+                  >
+                    <td style={{ padding: 12 }}>
+                      {d.client_nom}
+                    </td>
+
+                    <td style={{ padding: 12 }}>
+                      <span
+                        style={{
+                          color:
+                            d.type === "recharge"
+                              ? couleurs.violet
+                              : couleurs.vert
+                        }}
+                      >
+                        {d.type}
+                      </span>
+                    </td>
+
+                    <td
+                      style={{
+                        padding: 12,
+                        color: couleurs.bleu,
+                        fontWeight: "bold"
+                      }}
+                    >
+                      {Number(d.quantite_go).toFixed(3)} Go
+                    </td>
+
+                    <td style={{ padding: 12 }}>
+                      {d.duree_jours} jours
+                    </td>
+
+                    <td style={{ padding: 12 }}>
+                      {Number(d.stock_apres).toFixed(3)} Go
+                    </td>
+
+                    <td style={{ padding: 12 }}>
+                      {d.date_creation}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

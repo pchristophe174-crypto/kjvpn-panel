@@ -1,0 +1,150 @@
+﻿              <form className="client-form" onSubmit={ajouterClient}>
+                <input
+                  placeholder="Nom du client"
+                  value={nom}
+                  onChange={e => setNom(e.target.value)}
+                  required
+                />
+
+                <input
+                  placeholder="TÃ©lÃ©phone"
+                  value={telephone}
+                  onChange={e => setTelephone(e.target.value)}
+                />
+
+                <button disabled={operation}>
+                  + Ajouter un client
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Liste des clients</h3>
+
+                <button onClick={chargerDonnees}>
+                  â†» Actualiser
+                </button>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nom</th>
+                      <th>TÃ©lÃ©phone</th>
+                      <th>Statut</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {clients.map(c => (
+                      <tr key={c.id}>
+                        <td>{c.nom}</td>
+                        <td>{c.telephone || "â€”"}</td>
+
+                        <td>
+                          <span className={
+                            c.statut === "actif"
+                              ? "client-active"
+                              : "kj-expired"
+                          }>
+                            {c.statut}
+                          </span>
+                        </td>
+
+                        <td>
+                          <div style={{
+                            display: "flex",
+                            gap: 8,
+                            flexWrap: "wrap"
+                          }}>
+                            <button
+                              className="kj-edit-btn"
+                              onClick={() => ouvrirClient(c)}
+                            >
+                              âœï¸ Modifier
+                            </button>
+
+                            <button
+                              className="delete-btn"
+                              disabled={operation}
+                              onClick={() => supprimerClient(c)}
+                            >
+                              Supprimer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {clients.length === 0 && (
+                  <div className="empty">
+                    Aucun client enregistrÃ©.
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* FORFAITS */}
+
+        {page === "Forfaits VPN" && (
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ“¦ Gestion des forfaits â€” SQLite</h3>
+                <span>{forfaits.length} forfait(s)</span>
+              </div>
+
+              <form className="client-form" onSubmit={ajouterForfait}>
+                <input
+                  placeholder="Nom du forfait"
+                  value={nomForfait}
+                  onChange={e => setNomForfait(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Volume (Go)"
+                  min="0.01"
+                  step="0.01"
+                  value={volume}
+                  onChange={e => setVolume(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="DurÃ©e (jours)"
+                  min="1"
+                  step="1"
+                  value={duree}
+                  onChange={e => setDuree(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Prix (FCFA)"
+                  min="0"
+                  step="1"
+                  value={prix}
+                  onChange={e => setPrix(e.target.value)}
+                  required
+                />
+
+                <button disabled={operation}>
+                  + CrÃ©er le forfait
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">

@@ -1,0 +1,108 @@
+{
+  "clients": [
+    {
+      "id": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "nom": "client test",
+      "telephone": "658471269",
+      "statut": "Actif",
+      "date": "28/10/2026"
+    }
+  ],
+  "forfaits": [
+    {
+      "id": "7bf7f003-dbde-44fb-8a21-2e86be9599b4",
+      "nom": "KJ BASIC",
+      "volume": 5,
+      "duree": 10,
+      "prix": 800
+    },
+    {
+      "id": "f7d3471b-02a3-4d09-87db-550278400600",
+      "nom": "KJ VIP 1",
+      "volume": 10,
+      "duree": 15,
+      "prix": 1500
+    },
+    {
+      "id": "f7cf50ca-028d-4c75-b569-fe7d93d320d8",
+      "nom": "KJ VIP 2",
+      "volume": 15,
+      "duree": 20,
+      "prix": 2000
+    },
+    {
+      "id": "2c2dc8ca-8c2a-48c7-87bd-19a4a6d930da",
+      "nom": "KJ VIP 3",
+      "volume": 20,
+      "duree": 30,
+      "prix": 2500
+    },
+    {
+      "id": "873b1e3e-9677-4de2-897f-253ea1d804db",
+      "nom": "KJ PREMIUM",
+      "volume": 30,
+      "duree": 30,
+      "prix": 3000
+    }
+  ],
+  "abonnements": [
+    {
+      "id": "b28a3a22-4bf4-4d4e-8b73-87ba7c4b876c",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "quotaRestant": 5,
+      "expiration": "2026-11-07T21:49:34.758Z",
+      "dernierForfait": "KJ BASIC",
+      "modification": "2026-10-28T21:49:34.758Z"
+    }
+  ],
+  "historique": [
+    {
+      "id": "d9caec75-4a73-485f-90eb-e670f36f524d",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "clientNom": "client test",
+      "forfaitNom": "KJ BASIC",
+      "volume": 5,
+      "prix": 800,
+      "date": "2026-10-28T21:49:37.373Z",
+      "type": "Attribution"
+    },
+    {
+      "id": "42a22c3b-1ccc-4c29-87df-bf4d2f2ae8d9",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "clientNom": "client test",
+      "forfaitNom": "Abonnement supprimé",
+      "volume": 0,
+      "prix": 0,
+      "date": "2026-10-28T21:47:01.041Z",
+      "type": "Suppression"
+    },
+    {
+      "id": "0a0282c8-d957-499e-b028-9aef3301671c",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "clientNom": "client test",
+      "forfaitNom": "Modification manuelle",
+      "volume": 5,
+      "prix": 0,
+      "joursAjoutes": 5,
+      "date": "2026-10-28T21:41:41.861Z"
+    },
+    {
+      "id": "10aaaa21-c45a-4e46-aa01-220b07563325",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "clientNom": "client test",
+      "forfaitNom": "KJ VIP",
+      "volume": 10,
+      "prix": 1500,
+      "date": "2026-10-28T21:17:03.246Z"
+    },
+    {
+      "id": "a19a7b45-906d-499d-a5b7-3852927404d2",
+      "clientId": "ff6b611f-920d-4a4c-9dd0-9217899569f8",
+      "clientNom": "client test",
+      "forfaitNom": "KJ VIP",
+      "volume": 10,
+      "prix": 1500,
+      "date": "2026-10-28T21:15:54.189Z"
+    }
+  ]
+}

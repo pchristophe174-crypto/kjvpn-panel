@@ -1,0 +1,150 @@
+﻿                <h3>Forfaits disponibles</h3>
+
+                <button onClick={chargerDonnees}>
+                  â†» Actualiser
+                </button>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Forfait</th>
+                      <th>Volume</th>
+                      <th>ValiditÃ©</th>
+                      <th>Prix</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {forfaits.map(f => (
+                      <tr key={f.id}>
+                        <td>{f.nom}</td>
+                        <td>{f.volume} Go</td>
+                        <td>{f.duree} jours</td>
+                        <td>{formatPrix(f.prix)} FCFA</td>
+
+                        <td>
+                          <div style={{
+                            display: "flex",
+                            gap: 8,
+                            flexWrap: "wrap"
+                          }}>
+                            <button
+                              className="kj-edit-btn"
+                              onClick={() => ouvrirForfait(f)}
+                            >
+                              âœï¸ Modifier
+                            </button>
+
+                            <button
+                              className="delete-btn"
+                              disabled={operation}
+                              onClick={() => supprimerForfait(f)}
+                            >
+                              Supprimer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {forfaits.length === 0 && (
+                  <div className="empty">
+                    Aucun forfait disponible.
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* ABONNEMENTS */}
+
+        {page === "Abonnements" && (
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>âš¡ Attribuer ou recharger un forfait</h3>
+                <span>SQLite â€” Cumul automatique</span>
+              </div>
+
+              <form className="client-form" onSubmit={attribuerForfait}>
+                <select
+                  className="kj-select"
+                  value={clientSelectionne}
+                  onChange={e => setClientSelectionne(e.target.value)}
+                  required
+                >
+                  <option value="">
+                    SÃ©lectionner un client
+                  </option>
+
+                  {clients
+                    .filter(c => c.statut === "actif")
+                    .map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.nom}
+                      </option>
+                    ))}
+                </select>
+
+                <select
+                  className="kj-select"
+                  value={forfaitSelectionne}
+                  onChange={e => setForfaitSelectionne(e.target.value)}
+                  required
+                >
+                  <option value="">
+                    SÃ©lectionner un forfait
+                  </option>
+
+                  {forfaits.map(f => (
+                    <option key={f.id} value={f.id}>
+                      {f.nom} â€” {f.volume} Go â€” {f.duree} jours
+                    </option>
+                  ))}
+                </select>
+
+                <button disabled={operation}>
+                  + Attribuer / Recharger
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ“Š Abonnements clients</h3>
+                <span>{actifs.length} actif(s)</span>
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Client</th>
+                      <th>Forfait</th>
+                      <th>Quota</th>
+                      <th>Expiration</th>
+                      <th>Statut</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {abonnements.map(a => (
+                      <tr key={a.id}>
+                        <td>{a.client_nom}</td>
+                        <td>{a.forfait_nom || "â€”"}</td>
+                        <td>{a.quota_restant} Go</td>
+                        <td>{formatDate(a.expiration)}</td>
+
+                        <td>
+                          <span className={
+                            abonnementActif(a)
+                              ? "client-active"
+                              : "kj-expired"

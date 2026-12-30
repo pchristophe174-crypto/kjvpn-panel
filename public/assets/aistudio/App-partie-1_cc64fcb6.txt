@@ -1,0 +1,150 @@
+﻿import { useEffect, useState } from "react";
+import "./App.css";
+
+const API = "http://localhost:3001";
+
+// =====================================
+// OUTILS
+// =====================================
+
+async function api(route, options = {}) {
+  const response = await fetch(`${API}${route}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.erreur || "Erreur du serveur");
+  }
+
+  return data;
+}
+
+function formatDate(value) {
+  if (!value) return "â€”";
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? "â€”"
+    : date.toLocaleDateString("fr-FR");
+}
+
+function formatDateInput(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "";
+
+  const locale = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60000
+  );
+
+  return locale.toISOString().slice(0, 16);
+}
+
+function formatPrix(value) {
+  return Number(value || 0).toLocaleString("fr-FR");
+}
+
+function arrondirGo(value) {
+  return Math.round(Number(value) * 1000) / 1000;
+}
+
+// =====================================
+// APPLICATION
+// =====================================
+
+function App() {
+  const [page, setPage] = useState("Dashboard");
+
+  // DONNÃ‰ES SQLITE
+
+  const [clients, setClients] = useState([]);
+  const [forfaits, setForfaits] = useState([]);
+  const [abonnements, setAbonnements] = useState([]);
+  const [appareils, setAppareils] = useState([]);
+  const [historique, setHistorique] = useState([]);
+
+  const [chargement, setChargement] = useState(true);
+  const [erreurConnexion, setErreurConnexion] = useState("");
+  const [operation, setOperation] = useState(false);
+
+  // CLIENTS
+
+  const [nom, setNom] = useState("");
+  const [telephone, setTelephone] = useState("");
+
+  const [clientModifier, setClientModifier] = useState(null);
+  const [editNom, setEditNom] = useState("");
+  const [editTelephone, setEditTelephone] = useState("");
+  const [editStatutClient, setEditStatutClient] = useState("actif");
+
+  // FORFAITS
+
+  const [nomForfait, setNomForfait] = useState("");
+  const [volume, setVolume] = useState("");
+  const [duree, setDuree] = useState("");
+  const [prix, setPrix] = useState("");
+
+  const [forfaitModifier, setForfaitModifier] = useState(null);
+  const [editNomForfait, setEditNomForfait] = useState("");
+  const [editVolume, setEditVolume] = useState("");
+  const [editDuree, setEditDuree] = useState("");
+  const [editPrix, setEditPrix] = useState("");
+
+  // ABONNEMENTS
+
+  const [clientSelectionne, setClientSelectionne] = useState("");
+  const [forfaitSelectionne, setForfaitSelectionne] = useState("");
+
+  const [abonnementModifier, setAbonnementModifier] = useState(null);
+
+  const [editForfaitAbonnement, setEditForfaitAbonnement] = useState("");
+  const [editQuota, setEditQuota] = useState("");
+  const [editExpiration, setEditExpiration] = useState("");
+  const [editStatutAbonnement, setEditStatutAbonnement] = useState("actif");
+
+  const [joursAjoutes, setJoursAjoutes] = useState("");
+  const [goAjoutes, setGoAjoutes] = useState("");
+
+  // APPAREILS V4.5
+
+  const [clientAppareil, setClientAppareil] = useState("");
+  const [nomAppareil, setNomAppareil] = useState("");
+  const [identifiantAppareil, setIdentifiantAppareil] = useState("");
+
+  const [appareilModifier, setAppareilModifier] = useState(null);
+  const [editNomAppareil, setEditNomAppareil] = useState("");
+  const [editIdentifiantAppareil, setEditIdentifiantAppareil] = useState("");
+  const [editStatutAppareil, setEditStatutAppareil] = useState("autorise");
+
+  const [rechercheAppareil, setRechercheAppareil] = useState("");
+
+  const [maintenant, setMaintenant] = useState(Date.now());
+
+  // =====================================
+  // CHARGEMENT DES DONNÃ‰ES
+  // =====================================
+
+  async function chargerDonnees() {
+    try {
+      setErreurConnexion("");
+
+      const [
+        nouveauxClients,
+        nouveauxForfaits,
+        nouveauxAbonnements,
+        nouveauxAppareils,
+        nouvelHistorique
+      ] = await Promise.all([
+        api("/api/clients"),
+        api("/api/forfaits"),
+        api("/api/abonnements"),
+        api("/api/appareils"),

@@ -1,0 +1,150 @@
+﻿
+    return new Date(
+      Math.max(Date.now(), date.getTime()) +
+      jours * 86400000
+    );
+  }
+
+  async function enregistrerAbonnement(e) {
+    e.preventDefault();
+
+    if (!abonnementModifier) return;
+
+    const go = goAjoutes === ""
+      ? 0
+      : Number(goAjoutes);
+
+    const jours = joursAjoutes === ""
+      ? 0
+      : Number(joursAjoutes);
+
+    const quota = Number(editQuota);
+
+    if (
+      !Number.isFinite(go) ||
+      go < 0 ||
+      !Number.isInteger(jours) ||
+      jours < 0 ||
+      !Number.isFinite(quota) ||
+      quota < 0 ||
+      !editExpiration
+    ) {
+      alert("VÃ©rifie les Go, les jours et la date.");
+      return;
+    }
+
+    const succes = await executer(
+      () => api(`/api/abonnements/${abonnementModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          forfait_id: editForfaitAbonnement || null,
+          quota_restant: quota,
+          expiration: new Date(editExpiration).toISOString(),
+          statut: editStatutAbonnement,
+          ajouter_go: go,
+          ajouter_jours: jours
+        })
+      }),
+      "Abonnement modifiÃ© dans SQLite !"
+    );
+
+    if (succes) setAbonnementModifier(null);
+  }
+
+  async function supprimerAbonnement(abonnement) {
+    if (!window.confirm(
+      `Supprimer l'abonnement de ${abonnement.client_nom} ?\n\n` +
+      "Le client sera conservÃ©."
+    )) return;
+
+    await executer(
+      () => api(`/api/abonnements/${abonnement.id}`, {
+        method: "DELETE"
+      }),
+      "Abonnement supprimÃ©. Client conservÃ©."
+    );
+  }
+
+  // =====================================
+  // APPAREILS V4.5
+  // =====================================
+
+  async function ajouterAppareil(e) {
+    e.preventDefault();
+
+    if (!clientAppareil) {
+      alert("SÃ©lectionne un client.");
+      return;
+    }
+
+    if (!nomAppareil.trim() || !identifiantAppareil.trim()) {
+      alert("Le nom et l'identifiant sont obligatoires.");
+      return;
+    }
+
+    const succes = await executer(
+      () => api("/api/appareils", {
+        method: "POST",
+        body: JSON.stringify({
+          client_id: clientAppareil,
+          nom: nomAppareil.trim(),
+          identifiant: identifiantAppareil.trim()
+        })
+      }),
+      "Appareil enregistrÃ© dans SQLite !"
+    );
+
+    if (succes) {
+      setClientAppareil("");
+      setNomAppareil("");
+      setIdentifiantAppareil("");
+    }
+  }
+
+  function ouvrirAppareil(appareil) {
+    setAppareilModifier(appareil);
+
+    setEditNomAppareil(appareil.nom);
+    setEditIdentifiantAppareil(appareil.identifiant);
+    setEditStatutAppareil(appareil.statut);
+  }
+
+  async function enregistrerAppareil(e) {
+    e.preventDefault();
+
+    if (!appareilModifier) return;
+
+    const succes = await executer(
+      () => api(`/api/appareils/${appareilModifier.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          nom: editNomAppareil,
+          identifiant: editIdentifiantAppareil,
+          statut: editStatutAppareil
+        })
+      }),
+      "Appareil modifiÃ© avec succÃ¨s !"
+    );
+
+    if (succes) setAppareilModifier(null);
+  }
+
+  async function changerStatutAppareil(appareil) {
+    const nouveauStatut =
+      appareil.statut === "autorise"
+        ? "bloque"
+        : "autorise";
+
+    const action =
+      nouveauStatut === "bloque"
+        ? "Bloquer"
+        : "Autoriser";
+
+    if (!window.confirm(
+      `${action} l'appareil ${appareil.nom} ?`
+    )) return;
+
+    await executer(
+      () => api(`/api/appareils/${appareil.id}`, {
+        method: "PUT",
+        body: JSON.stringify({

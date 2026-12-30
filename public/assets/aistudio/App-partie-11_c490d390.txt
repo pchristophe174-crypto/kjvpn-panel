@@ -1,0 +1,150 @@
+﻿                              type="button"
+                              className="delete-btn"
+                              disabled={operation}
+                              onClick={() => supprimerAppareil(a)}
+                            >
+                              ðŸ—‘ï¸ Supprimer
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {appareilsFiltres.length === 0 && (
+                  <div className="empty">
+                    {rechercheAppareil
+                      ? "Aucun appareil ne correspond Ã  la recherche."
+                      : "Aucun appareil enregistrÃ©."}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* AUTRES MODULES */}
+
+        {![
+          "Dashboard",
+          "Gestion Clients",
+          "Forfaits VPN",
+          "Abonnements",
+          "Appareils"
+        ].includes(page) && (
+          <section className="panel other-page">
+            <div className="page-symbol">âš¡</div>
+            <h2>{page}</h2>
+
+            <p>
+              Ce module sera dÃ©veloppÃ© prochainement.
+            </p>
+          </section>
+        )}
+
+      </main>
+
+      {/* =====================================
+          MODIFICATION CLIENT
+      ===================================== */}
+
+      {clientModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setClientModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier le client"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>âœï¸ Modifier le client</h2>
+
+              <button
+                type="button"
+                onClick={() => setClientModifier(null)}
+              >
+                âœ•
+              </button>
+            </div>
+
+            <form onSubmit={enregistrerClient}>
+              <label>Nom du client</label>
+
+              <input
+                value={editNom}
+                onChange={e => setEditNom(e.target.value)}
+                required
+              />
+
+              <label>TÃ©lÃ©phone</label>
+
+              <input
+                value={editTelephone}
+                onChange={e => setEditTelephone(e.target.value)}
+              />
+
+              <label>Statut</label>
+
+              <select
+                className="kj-select"
+                value={editStatutClient}
+                onChange={e => setEditStatutClient(e.target.value)}
+              >
+                <option value="actif">Actif</option>
+                <option value="suspendu">Suspendu</option>
+              </select>
+
+              <div className="kj-modal-actions">
+                <button
+                  type="button"
+                  className="kj-cancel"
+                  onClick={() => setClientModifier(null)}
+                >
+                  Annuler
+                </button>
+
+                <button
+                  type="submit"
+                  className="kj-save"
+                  disabled={operation}
+                >
+                  Enregistrer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================
+          MODIFICATION FORFAIT
+      ===================================== */}
+
+      {forfaitModifier && (
+        <div
+          className="kj-modal-overlay"
+          onClick={() => setForfaitModifier(null)}
+        >
+          <div
+            className="kj-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modifier le forfait"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="kj-modal-header">
+              <h2>ðŸ“¦ Modifier le forfait</h2>
+
+              <button
+                type="button"
+                onClick={() => setForfaitModifier(null)}
+              >
+                âœ•
+              </button>
+            </div>
+

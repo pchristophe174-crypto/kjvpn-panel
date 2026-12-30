@@ -1,0 +1,512 @@
+import { useState, useEffect } from "react";
+import "./App.css";
+
+function App() {
+  // NAVIGATION
+  const [page, setPage] = useState("Dashboard");
+
+  // CLIENTS
+  const [clients, setClients] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("kjvpn_clients")) || [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [nom, setNom] = useState("");
+  const [telephone, setTelephone] = useState("");
+
+  // FORFAITS
+  const [forfaits, setForfaits] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("kjvpn_forfaits")) || [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [nomForfait, setNomForfait] = useState("");
+  const [volume, setVolume] = useState("");
+  const [duree, setDuree] = useState("");
+  const [prix, setPrix] = useState("");
+
+  // SAUVEGARDE AUTOMATIQUE
+  useEffect(() => {
+    localStorage.setItem("kjvpn_clients", JSON.stringify(clients));
+  }, [clients]);
+
+  useEffect(() => {
+    localStorage.setItem("kjvpn_forfaits", JSON.stringify(forfaits));
+  }, [forfaits]);
+
+  // AJOUT CLIENT
+  function ajouterClient(e) {
+    e.preventDefault();
+
+    if (!nom.trim()) return;
+
+    const nouveau = {
+      id: crypto.randomUUID(),
+      nom: nom.trim(),
+      telephone: telephone.trim(),
+      statut: "Actif",
+      date: new Date().toLocaleDateString("fr-FR")
+    };
+
+    setClients([...clients, nouveau]);
+    setNom("");
+    setTelephone("");
+  }
+
+  // SUPPRESSION CLIENT
+  function supprimerClient(id) {
+    if (window.confirm("Supprimer ce client ?")) {
+      setClients(clients.filter((c) => c.id !== id));
+    }
+  }
+
+  // AJOUT FORFAIT
+  function ajouterForfait(e) {
+    e.preventDefault();
+
+    const v = Number(volume);
+    const d = Number(duree);
+    const p = Number(prix);
+
+    if (
+      !nomForfait.trim() ||
+      !Number.isFinite(v) || v <= 0 ||
+      !Number.isInteger(d) || d <= 0 ||
+      prix === "" || !Number.isFinite(p) || p < 0
+    ) {
+      alert("Veuillez remplir correctement tous les champs.");
+      return;
+    }
+
+    const nouveau = {
+      id: crypto.randomUUID(),
+      nom: nomForfait.trim(),
+      volume: v,
+      duree: d,
+      prix: p
+    };
+
+    setForfaits([...forfaits, nouveau]);
+
+    setNomForfait("");
+    setVolume("");
+    setDuree("");
+    setPrix("");
+  }
+
+  // SUPPRESSION FORFAIT
+  function supprimerForfait(id) {
+    if (window.confirm("Supprimer ce forfait ?")) {
+      setForfaits(forfaits.filter((f) => f.id !== id));
+    }
+  }
+
+  // MENUS
+  const menus = [
+    { icon: "◈", name: "Dashboard" },
+    { icon: "♧", name: "Gestion Clients" },
+    { icon: "◉", name: "Connectés" },
+    { icon: "▣", name: "Forfaits VPN" },
+    { icon: "◇", name: "Appareils" },
+    { icon: "◎", name: "Serveurs VPN" },
+    { icon: "◈", name: "Vouchers" },
+    { icon: "⚙", name: "Paramètres" }
+  ];
+
+  const stats = [
+    {
+      title: "TOTAL CLIENTS",
+      value: clients.length,
+      icon: "♧",
+      color: "purple"
+    },
+    {
+      title: "UTILISATEURS CONNECTÉS",
+      value: 0,
+      icon: "◉",
+      color: "cyan"
+    },
+    {
+      title: "FORFAITS DISPONIBLES",
+      value: forfaits.length,
+      icon: "▣",
+      color: "pink"
+    },
+    {
+      title: "SERVEURS VPN",
+      value: 0,
+      icon: "◎",
+      color: "blue"
+    }
+  ];
+
+  return (
+    <div className="app">
+
+      {/* MENU LATERAL */}
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon">⚡</div>
+          <div>
+            <h1>KJVPN</h1>
+            <span>CONTROL CENTER</span>
+          </div>
+        </div>
+
+        <div className="menu-label">MENU PRINCIPAL</div>
+
+        <nav>
+          {menus.map((item) => (
+            <button
+              key={item.name}
+              className={page === item.name ? "active" : ""}
+              onClick={() => setPage(item.name)}
+            >
+              <span className="menu-icon">{item.icon}</span>
+              {item.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="status-dot"></div>
+          Mode développement local
+        </div>
+      </aside>
+
+      {/* CONTENU */}
+      <main className="main">
+
+        <header className="topbar">
+          <div>
+            <div className="breadcrumb">
+              KJVPN / CONTROL CENTER
+            </div>
+            <h2>{page}</h2>
+          </div>
+
+          <div className="admin-profile">
+            <span className="notification">🔔</span>
+            <div className="avatar">KJ</div>
+            <div>
+              <strong>Administrateur</strong>
+              <small>Super Admin</small>
+            </div>
+          </div>
+        </header>
+
+        {/* DASHBOARD */}
+        {page === "Dashboard" ? (
+          <>
+            <section className="welcome">
+              <div>
+                <span className="badge">● KJVPN SYSTEM</span>
+                <h1>Bienvenue dans votre espace KJVPN</h1>
+                <p>
+                  Gérez vos clients, vos forfaits et votre
+                  infrastructure VPN depuis une seule plateforme.
+                </p>
+              </div>
+              <div className="welcome-symbol">⚡</div>
+            </section>
+
+            <section className="stats-grid">
+              {stats.map((stat) => (
+                <div
+                  className={`stat-card ${stat.color}`}
+                  key={stat.title}
+                >
+                  <div className="stat-icon">{stat.icon}</div>
+                  <span>{stat.title}</span>
+                  <h2>{stat.value}</h2>
+                  <small>Statistiques KJVPN</small>
+                </div>
+              ))}
+            </section>
+
+            <section className="dashboard-grid">
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>📈 Trafic réseau</h3>
+                  <span>7 derniers jours</span>
+                </div>
+
+                <div className="chart-placeholder">
+                  <div className="chart-line"></div>
+                  <p>En attente des données du serveur VPN.</p>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>🌐 Infrastructure VPN</h3>
+                  <span>État actuel</span>
+                </div>
+
+                <div className="server-status">
+                  <div className="server-icon">◎</div>
+                  <h3>Aucun serveur configuré</h3>
+                  <p>
+                    Ajoutez votre premier serveur VPN
+                    pour commencer.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <section className="panel recent">
+              <div className="panel-header">
+                <h3>👥 Clients récents</h3>
+                <button
+                  onClick={() => setPage("Gestion Clients")}
+                >
+                  Voir les clients →
+                </button>
+              </div>
+
+              {clients.length === 0 ? (
+                <div className="empty">
+                  Aucun client enregistré.
+                </div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nom</th>
+                        <th>Téléphone</th>
+                        <th>Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {clients.slice(-5).reverse().map((c) => (
+                        <tr key={c.id}>
+                          <td>{c.nom}</td>
+                          <td>{c.telephone || "—"}</td>
+                          <td>
+                            <span className="client-active">
+                              {c.statut}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        ) : page === "Gestion Clients" ? (
+
+          /* GESTION CLIENTS */
+          <section className="clients-page">
+            <div className="panel">
+              <div className="panel-header">
+                <h3>👥 Gestion des clients</h3>
+                <span>{clients.length} client(s)</span>
+              </div>
+
+              <form
+                onSubmit={ajouterClient}
+                className="client-form"
+              >
+                <input
+                  type="text"
+                  placeholder="Nom du client"
+                  value={nom}
+                  onChange={(e) => setNom(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="tel"
+                  placeholder="Téléphone"
+                  value={telephone}
+                  onChange={(e) => setTelephone(e.target.value)}
+                />
+
+                <button type="submit">
+                  + Ajouter un client
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <h3>Liste des clients</h3>
+
+              {clients.length === 0 ? (
+                <div className="empty">
+                  Aucun client enregistré.
+                </div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nom</th>
+                        <th>Téléphone</th>
+                        <th>Statut</th>
+                        <th>Date</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {clients.map((c) => (
+                        <tr key={c.id}>
+                          <td>{c.nom}</td>
+                          <td>{c.telephone || "—"}</td>
+                          <td>
+                            <span className="client-active">
+                              {c.statut}
+                            </span>
+                          </td>
+                          <td>{c.date}</td>
+                          <td>
+                            <button
+                              className="delete-btn"
+                              onClick={() => supprimerClient(c.id)}
+                            >
+                              Supprimer
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+
+        ) : page === "Forfaits VPN" ? (
+
+          /* GESTION FORFAITS */
+          <section className="clients-page">
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>📦 Gestion des forfaits VPN</h3>
+                <span>{forfaits.length} forfait(s)</span>
+              </div>
+
+              <form
+                onSubmit={ajouterForfait}
+                className="client-form"
+              >
+                <input
+                  type="text"
+                  placeholder="Nom du forfait"
+                  value={nomForfait}
+                  onChange={(e) => setNomForfait(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Volume (Go)"
+                  min="0.01"
+                  step="0.01"
+                  value={volume}
+                  onChange={(e) => setVolume(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Durée (jours)"
+                  min="1"
+                  step="1"
+                  value={duree}
+                  onChange={(e) => setDuree(e.target.value)}
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Prix (FCFA)"
+                  min="0"
+                  step="1"
+                  value={prix}
+                  onChange={(e) => setPrix(e.target.value)}
+                  required
+                />
+
+                <button type="submit">
+                  + Créer le forfait
+                </button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <h3>Forfaits disponibles</h3>
+
+              {forfaits.length === 0 ? (
+                <div className="empty">
+                  Aucun forfait disponible.
+                </div>
+              ) : (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Forfait</th>
+                        <th>Volume</th>
+                        <th>Validité</th>
+                        <th>Prix</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {forfaits.map((f) => (
+                        <tr key={f.id}>
+                          <td>{f.nom}</td>
+                          <td>{f.volume} Go</td>
+                          <td>{f.duree} jours</td>
+                          <td>
+                            {f.prix.toLocaleString("fr-FR")} FCFA
+                          </td>
+                          <td>
+                            <button
+                              className="delete-btn"
+                              onClick={() => supprimerForfait(f.id)}
+                            >
+                              Supprimer
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+
+        ) : (
+
+          /* AUTRES MODULES */
+          <section className="panel other-page">
+            <div className="page-symbol">⚡</div>
+            <h2>{page}</h2>
+            <p>
+              Le module {page} sera bientôt disponible
+              dans KJVPN Control Center.
+            </p>
+          </section>
+
+        )}
+
+      </main>
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,150 @@
+﻿              <form className="client-form" onSubmit={ajouterAppareil}>
+                <select
+                  className="kj-select"
+                  value={clientAppareil}
+                  onChange={e => setClientAppareil(e.target.value)}
+                  required
+                >
+                  <option value="">
+                    SÃ©lectionner un client
+                  </option>
+
+                  {clients.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.nom}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  placeholder="Nom de l'appareil (ex : Samsung A15)"
+                  value={nomAppareil}
+                  onChange={e => setNomAppareil(e.target.value)}
+                  required
+                />
+
+                <input
+                  placeholder="Identifiant de l'appareil"
+                  value={identifiantAppareil}
+                  onChange={e => setIdentifiantAppareil(e.target.value)}
+                  required
+                />
+
+                <button type="submit" disabled={operation}>
+                  + Ajouter l'appareil
+                </button>
+              </form>
+
+              <p style={{
+                marginTop: 15,
+                opacity: 0.7,
+                fontSize: 13
+              }}>
+                L'identifiant est actuellement saisi
+                manuellement. Plus tard, l'application
+                Android pourra transmettre un identifiant
+                gÃ©nÃ©rÃ© pour son installation.
+              </p>
+            </div>
+
+            {/* LISTE APPAREILS */}
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>ðŸ“‹ Appareils enregistrÃ©s</h3>
+
+                <button onClick={chargerDonnees}>
+                  â†» Actualiser
+                </button>
+              </div>
+
+              <div style={{ marginBottom: 20 }}>
+                <input
+                  style={{
+                    width: "100%",
+                    padding: 14,
+                    borderRadius: 10,
+                    background: "#101226",
+                    border: "1px solid #35345a",
+                    color: "white",
+                    boxSizing: "border-box"
+                  }}
+                  placeholder="ðŸ”Ž Rechercher un appareil, client ou identifiant..."
+                  value={rechercheAppareil}
+                  onChange={e => setRechercheAppareil(e.target.value)}
+                />
+              </div>
+
+              <div className="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Appareil</th>
+                      <th>Client</th>
+                      <th>Identifiant</th>
+                      <th>Statut</th>
+                      <th>Date</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {appareilsFiltres.map(a => (
+                      <tr key={a.id}>
+                        <td>
+                          <strong>{a.nom}</strong>
+                        </td>
+
+                        <td>{a.client_nom}</td>
+
+                        <td>
+                          <span style={{
+                            fontSize: 12,
+                            opacity: 0.8,
+                            overflowWrap: "anywhere"
+                          }}>
+                            {a.identifiant}
+                          </span>
+                        </td>
+
+                        <td>
+                          <span className={
+                            a.statut === "autorise"
+                              ? "client-active"
+                              : "kj-expired"
+                          }>
+                            {a.statut === "autorise"
+                              ? "âœ“ AutorisÃ©"
+                              : "âŠ˜ BloquÃ©"}
+                          </span>
+                        </td>
+
+                        <td>{formatDate(a.date_creation)}</td>
+
+                        <td>
+                          <div style={{
+                            display: "flex",
+                            gap: 8,
+                            flexWrap: "wrap"
+                          }}>
+                            <button
+                              type="button"
+                              className="kj-edit-btn"
+                              disabled={operation}
+                              onClick={() => ouvrirAppareil(a)}
+                            >
+                              âœï¸ Modifier
+                            </button>
+
+                            <button
+                              type="button"
+                              className="kj-edit-btn"
+                              disabled={operation}
+                              onClick={() => changerStatutAppareil(a)}
+                            >
+                              {a.statut === "autorise"
+                                ? "âŠ˜ Bloquer"
+                                : "âœ“ Autoriser"}
+                            </button>
+
+                            <button
