@@ -182,20 +182,73 @@ export interface KjvpnLiveSnapshot {
 }
 
 export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
-  const [clientsRes, subsRes, devicesRes, serversRes, servicesRes, vouchersRes, historyRes] =
-    await Promise.all([
-      kjvpnFetchJson('/api/clients', { method: 'GET' }),
-      kjvpnFetchJson('/api/abonnements', { method: 'GET' }),
-      kjvpnFetchJson('/api/appareils', { method: 'GET' }),
-      kjvpnFetchJson('/api/serveurs', { method: 'GET' }),
-      kjvpnFetchJson('/api/services-vpn', { method: 'GET' }),
-      kjvpnFetchJson('/api/vouchers', { method: 'GET' }),
-      kjvpnFetchJson('/api/historique', { method: 'GET' }),
-    ]);
+  const [
+    clientsRes,
+    subsRes,
+    devicesRes,
+    serversRes,
+    servicesRes,
+    vouchersRes,
+    historyRes,
+    vlessRes,
+  ] = await Promise.all([
+    kjvpnFetchJson('/api/clients', { method: 'GET' }),
+    kjvpnFetchJson('/api/abonnements', { method: 'GET' }),
+    kjvpnFetchJson('/api/appareils', { method: 'GET' }),
+    kjvpnFetchJson('/api/serveurs', { method: 'GET' }),
+    kjvpnFetchJson('/api/services-vpn', { method: 'GET' }),
+    kjvpnFetchJson('/api/vouchers', { method: 'GET' }),
+    kjvpnFetchJson('/api/historique', { method: 'GET' }),
+    kjvpnFetchJson('/api/vless-accounts', { method: 'GET' }),
+  ]);
 
   const failedEndpoints: string[] = [];
   let loadedCount = 0;
   const patch: Partial<import('../types/kjvpn').KjvpnState> = {};
+
+  if (vlessRes.ok) {
+    loadedCount++;
+    const rows = extractRows(vlessRes.data, ['comptes', 'vlessAccounts', 'rows']);
+    patch.vlessAccounts = rows.map((r) => {
+      const linesRaw = Array.isArray(r.lines) ? (r.lines as Record<string, unknown>[]) : [];
+      const lines = linesRaw.map((l, idx) => ({
+        id: String(l.id ?? `${String(r.id ?? 'vla')}_l${idx + 1}`),
+        label: String(l.label ?? `Opérateur ${idx + 1}`),
+        serverAdresse: String(l.serverAdresse ?? ''),
+        port: Number(l.port ?? 443),
+        sni: String(l.sni ?? ''),
+        uuidMasked: String(l.uuidMasked ?? '••••-••••'),
+        usedGo: Number(l.usedGo ?? 0),
+      }));
+      const firstLine = lines[0];
+      return {
+        id: String(r.id ?? ''),
+        nom: String(r.nom ?? 'Compte VLESS'),
+        clientId: null,
+        clientNom: String(r.clientNom ?? 'Client libre'),
+        serverId: r.serverId ? String(r.serverId) : null,
+        serverNom: String(r.serverNom ?? ''),
+        serverAdresse: firstLine?.serverAdresse ?? '',
+        port: firstLine?.port ?? 443,
+        transport: asProtocol(r.transport) === 'grpc' ? 'grpc' : asProtocol(r.transport) === 'tcp' ? 'tcp' : 'ws',
+        security: asSecurity(r.security),
+        path: r.path ? String(r.path) : undefined,
+        host: String(r.host ?? ''),
+        sni: firstLine?.sni ?? '',
+        uuidMasked: firstLine?.uuidMasked ?? '••••-••••',
+        lines: lines.length > 0 ? lines : undefined,
+        quotaGo: Number(r.quotaGo ?? 0),
+        quotaUsedGo: Number(r.quotaUsedGo ?? 0),
+        expiration: String(r.expiration ?? ''),
+        statut: String(r.statut ?? 'actif').toLowerCase() === 'suspendu' ? 'suspendu' : 'actif',
+        ownerRole: 'admin',
+        portalCode: String(r.portalCode ?? ''),
+        portalLogin: String(r.portalLogin ?? ''),
+        hasPortalPassword: true,
+        createdAt: String(r.createdAt ?? ''),
+      };
+    });
+  }
 
   if (clientsRes.ok) {
     loadedCount++;
@@ -343,4 +396,88 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
 
   return { loadedCount, failedEndpoints, patch };
 }
+
+export interface VlessAccountSyncLine {
+  id: string;
+  label: string;
+  serverAdresse?: string;
+  port?: number;
+  sni?: string;
+  uuidMasked: string;
+  usedGo?: number;
+  rawUuid?: string;
+}
+
+export interface VlessAccountSyncPayload {
+  id: string;
+  nom: string;
+  clientNom: string;
+  portalCode: string;
+  portalLogin: string;
+  portalPassword?: string;
+  portalSalt?: string;
+  portalHash?: string;
+  quotaGo: number;
+  quotaUsedGo?: number;
+  expiration: string;
+  statut: 'actif' | 'suspendu';
+  serverId?: string | null;
+  serverNom?: string;
+  host?: string;
+  transport?: 'ws' | 'tcp' | 'grpc';
+  security?: 'tls' | 'reality' | 'none';
+  path?: string;
+  whatsappUrl?: string;
+  lines: VlessAccountSyncLine[];
+  replaceUuids?: boolean;
+}
+
+export async function syncCreateVlessAccount(
+  payload: VlessAccountSyncPayload
+): Promise<{ ok: boolean; xraySynced?: boolean; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; xraySynced?: boolean; erreur?: string }>(
+    '/api/vless-accounts',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Synchronisation VPS échouée.' };
+  }
+  return { ok: true, xraySynced: Boolean(res.data?.xraySynced) };
+}
+
+export async function syncUpdateVlessAccount(
+  id: string,
+  payload: Partial<VlessAccountSyncPayload>
+): Promise<{ ok: boolean; xraySynced?: boolean; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; xraySynced?: boolean; erreur?: string }>(
+    `/api/vless-accounts/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Mise à jour VPS échouée.' };
+  }
+  return { ok: true, xraySynced: Boolean(res.data?.xraySynced) };
+}
+
+export async function syncDeleteVlessAccount(
+  id: string
+): Promise<{ ok: boolean; xraySynced?: boolean; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; xraySynced?: boolean; erreur?: string }>(
+    `/api/vless-accounts/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Suppression VPS échouée.' };
+  }
+  return { ok: true, xraySynced: Boolean(res.data?.xraySynced) };
+}
+
 

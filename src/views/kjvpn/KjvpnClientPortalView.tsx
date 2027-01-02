@@ -14,6 +14,7 @@ import {
   loadKjvpnState,
   verifyPortalPassword,
 } from '../../lib/kjvpnData';
+import { isLiveKjvpnDomain, kjvpnFetchJson } from '../../lib/kjvpnApi';
 import { KjvpnAnimatedBackdrop } from '../../components/KjvpnAnimatedBackdrop';
 
 const DEFAULT_WHATSAPP_URL = 'https://chat.whatsapp.com/Gz0oHJ2n8YR88eX5WU6HoW';
@@ -67,8 +68,13 @@ export function KjvpnClientPortalView({
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date>(() => new Date());
   const [copiedId, setCopiedId] = useState(false);
+  const [remoteAccount, setRemoteAccount] = useState<KjvpnVlessAccount | null>(null);
+  const [remoteWhatsapp, setRemoteWhatsapp] = useState<string | null>(null);
+  const [sessionCreds, setSessionCreds] = useState<{ login: string; password: string } | null>(null);
 
-  const { account, whatsappUrl } = useMemo(() => {
+  const isRemoteMode = !embeddedPreview && isLiveKjvpnDomain();
+
+  const { account: localAccount, whatsappUrl: localWhatsapp } = useMemo(() => {
     const state = loadKjvpnState();
     const wa = (state.whatsappGroupUrl || '').trim() || DEFAULT_WHATSAPP_URL;
     if (accountOverride) {
@@ -85,19 +91,100 @@ export function KjvpnClientPortalView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portalCode, accountOverride, refreshTick]);
 
-  const [login, setLogin] = useState(account?.portalLogin || '');
+  const account = remoteAccount || localAccount;
+  const whatsappUrl = remoteWhatsapp || localWhatsapp;
+
+  const [login, setLogin] = useState(localAccount?.portalLogin || '');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
 
+  const fetchRemotePortal = useCallback(
+    async (userLogin: string, userPassword: string) => {
+      const code = portalCode.trim().toUpperCase();
+      const res = await kjvpnFetchJson<{
+        succes?: boolean;
+        compte?: {
+          id?: string;
+          nom?: string;
+          clientNom?: string;
+          quotaGo?: number;
+          quotaUsedGo?: number;
+          expiration?: string;
+          statut?: 'actif' | 'suspendu';
+          portalCode?: string;
+          portalLogin?: string;
+          lines?: { id: string; label: string; usedGo?: number }[];
+        };
+        whatsappUrl?: string;
+        erreur?: string;
+      }>(`/api/public/suivi/${encodeURIComponent(code)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          identifiant: userLogin.trim(),
+          mot_de_passe: userPassword,
+        }),
+      });
+      if (res.ok && res.data?.succes && res.data.compte) {
+        const c = res.data.compte;
+        setRemoteAccount({
+          id: c.id || code,
+          nom: c.nom || 'Compte VLESS',
+          clientNom: c.clientNom || c.nom || 'Client',
+          serverNom: '',
+          serverAdresse: '',
+          port: 443,
+          transport: 'ws',
+          security: 'tls',
+          host: '',
+          sni: '',
+          uuidMasked: '',
+          quotaGo: Number(c.quotaGo) || 0,
+          quotaUsedGo: Number(c.quotaUsedGo) || 0,
+          expiration: c.expiration || '',
+          statut: c.statut === 'suspendu' ? 'suspendu' : 'actif',
+          ownerRole: 'admin',
+          portalCode: c.portalCode || code,
+          portalLogin: c.portalLogin || userLogin.trim(),
+          lines: Array.isArray(c.lines)
+            ? c.lines.map((l) => ({
+                id: l.id,
+                label: l.label,
+                serverAdresse: '',
+                port: 0,
+                sni: '',
+                uuidMasked: '',
+                usedGo: Number(l.usedGo) || 0,
+              }))
+            : undefined,
+          createdAt: '',
+        });
+        if (res.data.whatsappUrl) setRemoteWhatsapp(res.data.whatsappUrl);
+        return { ok: true as const };
+      }
+      return {
+        ok: false as const,
+        status: res.status,
+        error: res.error || res.data?.erreur || 'Identifiants incorrects.',
+      };
+    },
+    [portalCode]
+  );
+
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     setRefreshTick((t) => t + 1);
     setLastUpdated(new Date());
+    if (isRemoteMode && sessionCreds) {
+      void fetchRemotePortal(sessionCreds.login, sessionCreds.password).finally(() =>
+        setRefreshing(false)
+      );
+      return;
+    }
     window.setTimeout(() => setRefreshing(false), 500);
-  }, []);
+  }, [isRemoteMode, sessionCreds, fetchRemotePortal]);
 
   const handleCopyId = useCallback((value: string) => {
     navigator.clipboard?.writeText(value).then(
@@ -112,22 +199,44 @@ export function KjvpnClientPortalView({
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!account) {
+    setChecking(true);
+
+    // Try live VPS backend first when on live domain (or if account isn't in localStorage)
+    if (isRemoteMode || !localAccount) {
+      const remote = await fetchRemotePortal(login, password);
+      if (remote.ok) {
+        setSessionCreds({ login: login.trim(), password });
+        setUnlocked(true);
+        setPassword('');
+        setLastUpdated(new Date());
+        setChecking(false);
+        return;
+      }
+      if (remote.status && remote.status !== 404 && remote.status !== 0 && !localAccount) {
+        setError(remote.error);
+        setChecking(false);
+        return;
+      }
+    }
+
+    if (!localAccount) {
       setError('Aucun compte trouvé pour ce lien de suivi.');
+      setChecking(false);
       return;
     }
     const cleanLogin = login.trim().toLowerCase();
-    const expectedLogin = (account.portalLogin || '').trim().toLowerCase();
+    const expectedLogin = (localAccount.portalLogin || '').trim().toLowerCase();
     if (expectedLogin && cleanLogin !== expectedLogin) {
       setError('Identifiant incorrect.');
+      setChecking(false);
       return;
     }
-    if (!account.portalSalt || !account.portalHash) {
+    if (!localAccount.portalSalt || !localAccount.portalHash) {
       setError('Aucun mot de passe actif pour ce compte. Demandez un nouveau lien à votre vendeur.');
+      setChecking(false);
       return;
     }
-    setChecking(true);
-    const ok = await verifyPortalPassword(password, account.portalSalt, account.portalHash);
+    const ok = await verifyPortalPassword(password, localAccount.portalSalt, localAccount.portalHash);
     setChecking(false);
     if (!ok) {
       setError('Mot de passe incorrect.');

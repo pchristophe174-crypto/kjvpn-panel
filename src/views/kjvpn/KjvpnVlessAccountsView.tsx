@@ -46,6 +46,12 @@ import {
   maskUuid,
   uid,
 } from '../../lib/kjvpnData';
+import {
+  isLiveKjvpnDomain,
+  syncCreateVlessAccount,
+  syncDeleteVlessAccount,
+  syncUpdateVlessAccount,
+} from '../../lib/kjvpnApi';
 import { KjvpnConfirmModal, KjvpnModal } from '../../components/KjvpnModal';
 import { KjvpnClientPortalView } from './KjvpnClientPortalView';
 
@@ -788,11 +794,55 @@ export function KjvpnVlessAccountsView({
       setResultTab(isSuperAdmin ? 'uri' : 'portal');
       setCopiedKey(null);
       setCreateOpen(false);
-      onNotify(
-        generatedLines.length > 1
-          ? `Compte « ${newAccount.nom} » généré avec ${generatedLines.length} liens VLESS + ${generatedLines.length} JSON.`
-          : `Compte VLESS « ${newAccount.nom} » généré.`
-      );
+
+      if (isLiveKjvpnDomain()) {
+        const synced = await syncCreateVlessAccount({
+          id: newAccount.id,
+          nom: newAccount.nom,
+          clientNom: newAccount.clientNom,
+          portalCode: newAccount.portalCode || portalCode,
+          portalLogin: newAccount.portalLogin || finalLogin,
+          portalPassword: cleanPwd,
+          quotaGo: newAccount.quotaGo,
+          quotaUsedGo: 0,
+          expiration: newAccount.expiration,
+          statut: newAccount.statut,
+          serverId: newAccount.serverId,
+          serverNom: newAccount.serverNom,
+          host: newAccount.host,
+          transport: newAccount.transport,
+          security: newAccount.security,
+          path: newAccount.path,
+          whatsappUrl: state.whatsappGroupUrl,
+          lines: generatedLines.map((gl) => ({
+            id: gl.id,
+            label: gl.label,
+            serverAdresse: gl.serverAdresse,
+            port: gl.port,
+            sni: gl.sni,
+            uuidMasked: maskUuid(gl.rawUuid),
+            usedGo: 0,
+            rawUuid: gl.rawUuid,
+          })),
+        });
+        if (synced.ok) {
+          onNotify(
+            synced.xraySynced
+              ? `Compte « ${newAccount.nom} » créé et synchronisé avec Xray + suivi client.`
+              : `Compte « ${newAccount.nom} » enregistré (suivi client actif).`
+          );
+        } else {
+          onNotify(
+            `Compte créé localement, mais la synchro VPS a échoué : ${synced.error || 'erreur serveur'}`
+          );
+        }
+      } else {
+        onNotify(
+          generatedLines.length > 1
+            ? `Compte « ${newAccount.nom} » généré avec ${generatedLines.length} liens VLESS + ${generatedLines.length} JSON.`
+            : `Compte VLESS « ${newAccount.nom} » généré.`
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -994,6 +1044,33 @@ export function KjvpnVlessAccountsView({
       }
 
       setEditingAccount(null);
+      if (isLiveKjvpnDomain()) {
+        const synced = await syncUpdateVlessAccount(updatedAcc.id, {
+          nom: updatedAcc.nom,
+          clientNom: updatedAcc.clientNom,
+          portalLogin: updatedAcc.portalLogin,
+          portalPassword: nextPwd || undefined,
+          quotaGo: updatedAcc.quotaGo,
+          quotaUsedGo: updatedAcc.quotaUsedGo,
+          expiration: updatedAcc.expiration,
+          statut: updatedAcc.statut,
+          host: updatedAcc.host,
+          lines: updatedAcc.lines?.map((l, idx) => ({
+            id: l.id,
+            label: l.label,
+            serverAdresse: l.serverAdresse,
+            port: l.port,
+            sni: l.sni,
+            uuidMasked: l.uuidMasked,
+            usedGo: l.usedGo,
+            rawUuid: idx === 1 && newUuidForL2 ? newUuidForL2 : undefined,
+          })),
+        });
+        if (!synced.ok) {
+          onNotify(`Modifié localement, mais erreur VPS : ${synced.error || 'échec synchro'}`);
+          return;
+        }
+      }
       onNotify(`Compte « ${updatedAcc.nom} » mis à jour.`);
     } finally {
       setSavingEdit(false);
@@ -1143,6 +1220,28 @@ export function KjvpnVlessAccountsView({
     setResultModal(result);
     setResultTab(isSuperAdmin ? 'uri' : 'portal');
     setCopiedKey(null);
+    if (isLiveKjvpnDomain()) {
+      const synced = await syncUpdateVlessAccount(acc.id, {
+        nom: updatedAcc.nom,
+        portalLogin: portalLoginVal,
+        portalPassword: freshPwd,
+        lines: generatedLines.map((gl, idx) => ({
+          id: gl.id,
+          label: gl.label,
+          serverAdresse: gl.serverAdresse,
+          port: gl.port,
+          sni: gl.sni,
+          uuidMasked: maskUuid(gl.rawUuid),
+          usedGo: sourceLines[idx]?.usedGo || 0,
+          rawUuid: gl.rawUuid,
+        })),
+        replaceUuids: true,
+      });
+      if (!synced.ok) {
+        onNotify(`Régénéré localement, mais erreur VPS : ${synced.error || 'échec synchro'}`);
+        return;
+      }
+    }
     onNotify(
       generatedLines.length > 1
         ? `${generatedLines.length} liens, ${generatedLines.length} JSON et mot de passe régénérés pour « ${acc.nom} ».`
@@ -1164,6 +1263,13 @@ export function KjvpnVlessAccountsView({
         desc: acc.nom,
       }
     );
+    if (isLiveKjvpnDomain()) {
+      void syncUpdateVlessAccount(acc.id, { statut: nextStatus }).then((res) => {
+        if (!res.ok) {
+          onNotify(`Statut modifié localement, mais erreur VPS : ${res.error || 'échec synchro'}`);
+        }
+      });
+    }
     onNotify(
       `Compte « ${acc.nom} » ${nextStatus === 'actif' ? 'réactivé' : 'suspendu'}.`
     );
@@ -1183,6 +1289,13 @@ export function KjvpnVlessAccountsView({
       return copy;
     });
     setConfirmDel(null);
+    if (isLiveKjvpnDomain()) {
+      void syncDeleteVlessAccount(acc.id).then((res) => {
+        if (!res.ok) {
+          onNotify(`Supprimé localement, mais erreur VPS : ${res.error || 'échec synchro'}`);
+        }
+      });
+    }
     onNotify(`Compte « ${acc.nom} » supprimé.`);
   };
 
