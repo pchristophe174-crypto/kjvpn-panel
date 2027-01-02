@@ -357,6 +357,7 @@ export function AndroidAppPreview({
   const [autoMode, setAutoMode] = useState(true);
   const [selectedServerName, setSelectedServerName] = useState<string>('Mode automatique');
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
+  const [simulateMultiPlans, setSimulateMultiPlans] = useState(false);
   const [syncingServers, setSyncingServers] = useState(false);
   const [lastSyncLabel, setLastSyncLabel] = useState('à l’instant');
   const [copiedDevice, setCopiedDevice] = useState(false);
@@ -490,7 +491,39 @@ export function AndroidAppPreview({
     addToast(lang === 'fr' ? 'Appareil activé' : 'Device activated');
   };
 
-  const clientPlans = meta.subscriptions || [];
+  const realClientPlans = meta.subscriptions || [];
+  const simulatedPlans: KjvpnPreviewSubscription[] = [
+    {
+      id: 'sim_mtn',
+      planNom: 'Pass MTN Flash 700 Mo',
+      serviceNom: 'MTN Payload',
+      protocole: 'payload',
+      quotaUsedGo: 180 / 1024,
+      quotaTotalGo: 700 / 1024,
+      unlimited: false,
+      expirationLabel: 'Demain',
+      daysLeft: 1,
+      planDurationDays: 1,
+    },
+    {
+      id: 'sim_orange',
+      planNom: 'VLESS Orange 10 Go',
+      serviceNom: 'VLESS PROXY',
+      protocole: 'vless',
+      quotaUsedGo: 2.4,
+      quotaTotalGo: 10,
+      unlimited: false,
+      expirationLabel: '30 jours',
+      daysLeft: 30,
+      planDurationDays: 30,
+    },
+  ];
+  const clientPlans =
+    realClientPlans.length > 0
+      ? realClientPlans
+      : simulateMultiPlans
+        ? simulatedPlans
+        : [];
   const activePlan =
     clientPlans.find((p) => p.id === selectedPlanId) || clientPlans[0] || null;
 
@@ -1157,16 +1190,37 @@ export function AndroidAppPreview({
                       </div>
 
                       {/* Animated Multi-Plan Selector (allows switching e.g. Pass MTN Flash 700 Mo vs VLESS Orange) */}
-                      {clientPlans.length > 0 && (
-                        <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-3.5 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#CBD5E1]">
-                              {lang === 'fr' ? 'Choisir mon forfait' : 'Choose my plan'}
-                            </span>
+                      <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#CBD5E1]">
+                            {lang === 'fr' ? 'Choisir mon forfait' : 'Choose my plan'}
+                          </span>
+                          {realClientPlans.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSimulateMultiPlans((v) => !v);
+                                setSelectedPlanId('');
+                              }}
+                              className="text-[10px] font-semibold text-[#10B981] hover:text-[#34D399] transition-colors"
+                            >
+                              {simulateMultiPlans
+                                ? (lang === 'fr' ? 'Masquer l’exemple' : 'Hide example')
+                                : (lang === 'fr' ? 'Tester l’animation' : 'Try animation')}
+                            </button>
+                          ) : (
                             <span className="text-[10px] font-mono text-[#64748B]">
                               {clientPlans.length} actif{clientPlans.length > 1 ? 's' : ''}
                             </span>
+                          )}
+                        </div>
+                        {clientPlans.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-[#1E293B] bg-[#0D1219]/60 px-3 py-3 text-[11px] text-[#64748B] leading-relaxed">
+                            {lang === 'fr'
+                              ? 'Aucun forfait attribué à ce client. Cliquez sur « Tester l’animation » ci-dessus pour voir le basculement entre forfaits.'
+                              : 'No plan assigned to this client yet. Tap “Try animation” above to preview plan switching.'}
                           </div>
+                        ) : (
                           <div className="space-y-1.5">
                             {clientPlans.map((plan) => {
                               const isSelected = plan.id === activePlan?.id;
@@ -1227,8 +1281,8 @@ export function AndroidAppPreview({
                               );
                             })}
                           </div>
-                        </section>
-                      )}
+                        )}
+                      </section>
 
                       {/* Quota Card */}
                       <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-4 space-y-4 transition-all duration-300">
