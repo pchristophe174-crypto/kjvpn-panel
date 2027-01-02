@@ -445,19 +445,42 @@ export function KjvpnPanel({
   }, [activeAppDevice, state.clients]);
 
   const previewMeta: KjvpnPreviewMeta = useMemo(() => {
-    const sub = activeAppClient
-      ? state.subscriptions.find((s) => s.clientId === activeAppClient.id)
-      : state.subscriptions[0];
+    const clientSubs = activeAppClient
+      ? state.subscriptions.filter((s) => s.clientId === activeAppClient.id)
+      : state.subscriptions.slice(0, 1);
+    const sub = clientSubs[0];
     const ownerReseller = activeAppClient?.resellerId
       ? state.resellers.find((r) => r.id === activeAppClient.resellerId)
       : activeReseller;
     const plan = sub?.planId ? state.plans.find((p) => p.id === sub.planId) : undefined;
     const quotaTotal = sub?.quotaInitialGo || 0;
     const quotaRest = sub?.quotaRestantGo ?? 0;
-    const quotaUsed = Math.max(0, Number((quotaTotal - quotaRest).toFixed(2)));
+    const quotaUsed = Math.max(0, quotaTotal - quotaRest);
     const expIso = sub?.expiration ? sub.expiration.slice(0, 10) : '—';
     const msLeft = sub?.expiration ? new Date(sub.expiration).getTime() - Date.now() : 0;
     const daysLeft = Math.max(0, Math.ceil(msLeft / 86400000));
+
+    const previewSubs = clientSubs.map((s) => {
+      const p = s.planId ? state.plans.find((pl) => pl.id === s.planId) : undefined;
+      const tot = s.quotaInitialGo || 0;
+      const rst = s.quotaRestantGo ?? 0;
+      const usd = Math.max(0, tot - rst);
+      const left = s.expiration
+        ? Math.max(0, Math.ceil((new Date(s.expiration).getTime() - Date.now()) / 86400000))
+        : 0;
+      return {
+        id: s.id,
+        planNom: s.planNom || s.serviceNom || 'Forfait KJVPN',
+        serviceNom: s.serviceNom,
+        protocole: s.protocole,
+        quotaUsedGo: usd,
+        quotaTotalGo: tot,
+        unlimited: Boolean(s.illimite),
+        expirationLabel: s.expiration ? formatDateFr(s.expiration) : 'Sans expiration',
+        daysLeft: left,
+        planDurationDays: p?.dureeJours || 30,
+      };
+    });
 
     const matchedServers = sub?.protocole
       ? state.servers.filter((s) => {
@@ -483,6 +506,7 @@ export function KjvpnPanel({
       expirationIso: expIso,
       daysLeft,
       planDurationDays: plan?.dureeJours || 30,
+      subscriptions: previewSubs,
       servers: matchedServers.length > 0 ? matchedServers : state.servers,
       services: state.services,
       appVersion: '1.0.72 (73)',

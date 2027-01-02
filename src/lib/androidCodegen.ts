@@ -267,6 +267,7 @@ private fun KjvpnClientApp() {
     var isSyncing by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var selectedServerName by remember { mutableStateOf("Mode automatique") }
+    var selectedPlanId by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf(storage.loadLanguage()) }
     var autoReconnect by remember { mutableStateOf(storage.loadAutoReconnect()) }
     var sharePc by remember { mutableStateOf(storage.loadSharePc()) }
@@ -523,18 +524,28 @@ private fun KjvpnClientApp() {
                     ?: currentStatus?.resellerName?.takeIf { it.isNotBlank() }
                     ?: storage.loadResellerName()
 
+                val clientPlans = currentStatus?.plans.orEmpty()
+                val activePlan = clientPlans.firstOrNull { it.id == selectedPlanId } ?: clientPlans.firstOrNull()
+                val effectiveQuotaUsed = activePlan?.quotaUsedGo ?: (currentStatus?.quotaUsedGo ?: 0.0)
+                val effectiveQuotaTotal = activePlan?.quotaTotalGo ?: (currentStatus?.quotaTotalGo ?: 0.0)
+                val effectiveExpLabel = activePlan?.expirationDate ?: (currentStatus?.expirationDate ?: "—")
+                val effectiveDaysLeft = activePlan?.daysRemaining ?: (currentStatus?.daysRemaining ?: 0)
+                val effectivePlanDaysFinal = activePlan?.planDurationDays ?: effectivePlanDays
+
                 HomeScreen(
                     modifier = Modifier.padding(innerPadding),
                     clientName = currentStatus?.clientName ?: storage.loadClientName(),
                     resellerName = effectiveCreatedBy,
                     accountStatus = effectiveStatus,
-                    planDurationDays = effectivePlanDays,
+                    planDurationDays = effectivePlanDaysFinal,
                     elapsedDays = effectiveElapsedDays,
                     deviceId = currentStatus?.deviceId ?: storage.loadDeviceId(),
-                    quotaUsedGo = currentStatus?.quotaUsedGo ?: 0.0,
-                    quotaTotalGo = currentStatus?.quotaTotalGo ?: 0.0,
-                    expirationLabel = currentStatus?.expirationDate ?: "—",
-                    daysLeft = currentStatus?.daysRemaining ?: 0,
+                    quotaUsedGo = effectiveQuotaUsed,
+                    quotaTotalGo = effectiveQuotaTotal,
+                    expirationLabel = effectiveExpLabel,
+                    daysLeft = effectiveDaysLeft,
+                    plans = clientPlans,
+                    selectedPlanId = activePlan?.id ?: "",
                     servers = currentStatus?.servers.orEmpty(),
                     selectedServerName = selectedServerName,
                     isConnected = isConnected,
@@ -545,6 +556,13 @@ private fun KjvpnClientApp() {
                     activityLogs = activityLogs,
                     whatsappUrl = effectiveWhatsapp,
                     onToggleConnection = ::toggleConnection,
+                    onSelectPlan = { plan ->
+                        selectedPlanId = plan.id
+                        pushLog("INFO", "Forfait sélectionné : " + plan.name)
+                        if (isConnected) {
+                            toggleConnection()
+                        }
+                    },
                     onSelectServer = {
                         selectedServerName = it
                         pushLog("INFO", "Serveur sélectionné : " + it)
@@ -658,6 +676,19 @@ data class KjvpnServiceItem(
     val category: String
 )
 
+data class KjvpnClientPlan(
+    val id: String,
+    val name: String,
+    val serviceName: String = "",
+    val protocol: String = "vless",
+    val quotaUsedGo: Double = 0.0,
+    val quotaTotalGo: Double = 0.0,
+    val unlimited: Boolean = false,
+    val expirationDate: String = "—",
+    val daysRemaining: Int = 0,
+    val planDurationDays: Int = 30
+)
+
 data class KjvpnActivationResponse(
     val deviceKey: String,
     val clientName: String,
@@ -678,6 +709,7 @@ data class KjvpnStatusResponse(
     val planDurationDays: Int = 30,
     val elapsedDays: Int = 0,
     val whatsappUrl: String = "",
+    val plans: List<KjvpnClientPlan> = emptyList(),
     val servers: List<KjvpnServerItem>,
     val services: List<KjvpnServiceItem>
 )
@@ -785,6 +817,30 @@ class KjvpnApiClient(private val baseUrl: String) {
                     .takeIf { it.isNotBlank() }
                     ?: json.optString("groupe_whatsapp").takeIf { it.isNotBlank() }
                     ?: ""
+                val plansArr = json.optJSONArray("forfaits") ?: json.optJSONArray("plans") ?: json.optJSONArray("abonnements")
+                val plans = buildList {
+                    if (plansArr != null) {
+                        for (i in 0 until plansArr.length()) {
+                            val p = plansArr.getJSONObject(i)
+                            val tot = p.optDouble("quota_total_go", p.optDouble("quotaTotalGo", 0.0))
+                            val rst = p.optDouble("quota_restant_go", p.optDouble("quotaRestantGo", tot))
+                            add(
+                                KjvpnClientPlan(
+                                    id = p.optString("id", "plan_" + i),
+                                    name = p.optString("nom", p.optString("plan_nom", "Forfait KJVPN")),
+                                    serviceName = p.optString("service_nom", ""),
+                                    protocol = p.optString("protocole", "vless").lowercase(),
+                                    quotaUsedGo = (tot - rst).coerceAtLeast(0.0),
+                                    quotaTotalGo = tot,
+                                    unlimited = p.optBoolean("illimite", false),
+                                    expirationDate = p.optString("expiration", "—"),
+                                    daysRemaining = p.optInt("jours_restants", daysRest),
+                                    planDurationDays = p.optInt("duree_jours", 30).coerceAtLeast(1)
+                                )
+                            )
+                        }
+                    }
+                }
                 KjvpnStatusResponse(
                     authorized = authorizedFlag,
                     accountStatus = rawStatus.lowercase(),
@@ -800,6 +856,7 @@ class KjvpnApiClient(private val baseUrl: String) {
                     planDurationDays = planDays,
                     elapsedDays = elapsed,
                     whatsappUrl = whatsappUrl,
+                    plans = plans,
                     servers = servers,
                     services = services
                 )
@@ -1140,6 +1197,7 @@ class KjvpnTileService : TileService() {
   const screensKt = `package com.kjvpn.client.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -1154,9 +1212,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import com.kjvpn.client.data.KjvpnClientPlan
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -2022,6 +2082,8 @@ fun HomeScreen(
     quotaTotalGo: Double,
     expirationLabel: String,
     daysLeft: Int,
+    plans: List<KjvpnClientPlan> = emptyList(),
+    selectedPlanId: String = "",
     servers: List<KjvpnServerItem>,
     selectedServerName: String,
     isConnected: Boolean,
@@ -2032,6 +2094,7 @@ fun HomeScreen(
     activityLogs: List<String> = emptyList(),
     whatsappUrl: String = "",
     onToggleConnection: () -> Unit,
+    onSelectPlan: (KjvpnClientPlan) -> Unit = {},
     onSelectServer: (String) -> Unit,
     onRefresh: () -> Unit,
     onClearLogs: () -> Unit = {},
@@ -2390,6 +2453,106 @@ fun HomeScreen(
                     border = BorderStroke(1.dp, BorderCol)
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Emerald, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        // Animated Multi-Plan Selector (switch e.g. Pass MTN Flash 700 Mo vs VLESS Orange)
+        if (plans.isNotEmpty()) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = CardBg.copy(alpha = 0.78f)),
+                border = BorderStroke(1.dp, BorderCol),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (isFr) "Choisir mon forfait" else "Choose my plan",
+                            color = TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "\${plans.size} " + (if (plans.size > 1) (if (isFr) "actifs" else "active") else (if (isFr) "actif" else "active")),
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    plans.forEach { plan ->
+                        val isSelected = plan.id == selectedPlanId
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) Emerald.copy(alpha = 0.14f) else Color(0xFF0D1219),
+                            animationSpec = tween(260),
+                            label = "planBg"
+                        )
+                        val strokeColor by animateColorAsState(
+                            targetValue = if (isSelected) Emerald.copy(alpha = 0.65f) else BorderCol,
+                            animationSpec = tween(260),
+                            label = "planBorder"
+                        )
+                        val remGo = (plan.quotaTotalGo - plan.quotaUsedGo).coerceAtLeast(0.0)
+                        val remLabel = when {
+                            plan.unlimited -> if (isFr) "Illimité" else "Unlimited"
+                            remGo < 1.0 -> String.format("%.0f Mo", remGo * 1024.0)
+                            else -> String.format("%.2f Go", remGo)
+                        }
+                        val badgeLabel = when (plan.protocol) {
+                            "payload" -> "PAYLOAD"
+                            "udp" -> "UDP"
+                            "ssh" -> "SSH"
+                            else -> "VLESS"
+                        }
+                        val badgeColor = when (plan.protocol) {
+                            "payload" -> Color(0xFFF59E0B)
+                            "udp" -> Color(0xFF38BDF8)
+                            "ssh" -> Color(0xFFC084FC)
+                            else -> Emerald
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(bgColor)
+                                .border(1.dp, strokeColor, RoundedCornerShape(10.dp))
+                                .clickable { onSelectPlan(plan) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    plan.name,
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "$remLabel restants · \${plan.daysRemaining} j",
+                                    color = TextMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(badgeColor.copy(alpha = 0.14f))
+                                    .border(1.dp, badgeColor.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(badgeLabel, color = badgeColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

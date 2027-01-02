@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, RoutingConfig, VlessProfile } from '../types/vpn';
 import type { KjvpnServer, KjvpnService } from '../types/kjvpn';
+import { formatDataSmart } from '../lib/kjvpnData';
 import iconShieldImg from '../assets/images/kjvpn_icon_shield_1798548937797.jpg';
 import iconRadarImg from '../assets/images/kjvpn_icon_radar_1798548937500.jpg';
 import iconBoltImg from '../assets/images/kjvpn_icon_bolt_1798548939347.jpg';
@@ -57,6 +58,19 @@ type PhoneSheet =
   | 'confirmReset';
 type BrandKey = 'tecno' | 'xiaomi' | 'oppo' | 'samsung';
 
+export interface KjvpnPreviewSubscription {
+  id: string;
+  planNom: string;
+  serviceNom?: string;
+  protocole?: 'vless' | 'udp' | 'payload' | 'ssh';
+  quotaUsedGo: number;
+  quotaTotalGo: number;
+  unlimited?: boolean;
+  expirationLabel: string;
+  daysLeft: number;
+  planDurationDays: number;
+}
+
 export interface KjvpnPreviewMeta {
   clientName: string;
   resellerName: string;
@@ -70,6 +84,7 @@ export interface KjvpnPreviewMeta {
   expirationIso: string;
   daysLeft: number;
   planDurationDays: number;
+  subscriptions?: KjvpnPreviewSubscription[];
   servers?: KjvpnServer[];
   services?: KjvpnService[];
   appVersion?: string;
@@ -341,6 +356,7 @@ export function AndroidAppPreview({
 
   const [autoMode, setAutoMode] = useState(true);
   const [selectedServerName, setSelectedServerName] = useState<string>('Mode automatique');
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [syncingServers, setSyncingServers] = useState(false);
   const [lastSyncLabel, setLastSyncLabel] = useState('à l’instant');
   const [copiedDevice, setCopiedDevice] = useState(false);
@@ -474,12 +490,48 @@ export function AndroidAppPreview({
     addToast(lang === 'fr' ? 'Appareil activé' : 'Device activated');
   };
 
-  const quotaRemaining = Math.max(0, meta.quotaTotalGo - meta.quotaUsedGo);
-  const quotaPct = meta.quotaTotalGo > 0
-    ? Math.min(100, Math.round((meta.quotaUsedGo / meta.quotaTotalGo) * 100))
+  const clientPlans = meta.subscriptions || [];
+  const activePlan =
+    clientPlans.find((p) => p.id === selectedPlanId) || clientPlans[0] || null;
+
+  const effectiveQuotaUsedGo = activePlan ? activePlan.quotaUsedGo : meta.quotaUsedGo;
+  const effectiveQuotaTotalGo = activePlan ? activePlan.quotaTotalGo : meta.quotaTotalGo;
+  const effectiveUnlimited = activePlan ? Boolean(activePlan.unlimited) : Boolean(meta.unlimited);
+  const effectiveServiceName = activePlan
+    ? activePlan.serviceNom || activePlan.planNom
+    : meta.serviceName;
+  const effectiveServiceProtocol = activePlan ? activePlan.protocole : meta.serviceProtocol;
+  const effectiveExpirationLabel = activePlan
+    ? activePlan.expirationLabel
+    : meta.expirationLabel;
+  const effectiveDaysLeft = activePlan ? activePlan.daysLeft : meta.daysLeft;
+  const effectivePlanDurationDays = activePlan
+    ? activePlan.planDurationDays
+    : meta.planDurationDays;
+
+  const handleSelectPlan = (plan: KjvpnPreviewSubscription) => {
+    if (plan.id === activePlan?.id) return;
+    setSelectedPlanId(plan.id);
+    pushLog(`Forfait sélectionné : ${plan.planNom}`, 'info');
+    if (connState === 'on') {
+      setConnState('connecting');
+      if (connectTimerRef.current) window.clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = window.setTimeout(() => {
+        setConnState('on');
+        pushLog(`Connecté sur ${plan.planNom}`, 'success');
+        addToast(`${lang === 'fr' ? 'Basculé vers' : 'Switched to'} ${plan.planNom}`);
+      }, 520);
+    } else {
+      addToast(`${lang === 'fr' ? 'Forfait actif :' : 'Active plan:'} ${plan.planNom}`);
+    }
+  };
+
+  const quotaRemaining = Math.max(0, effectiveQuotaTotalGo - effectiveQuotaUsedGo);
+  const quotaPct = effectiveQuotaTotalGo > 0
+    ? Math.min(100, Math.round((effectiveQuotaUsedGo / effectiveQuotaTotalGo) * 100))
     : 0;
-  const elapsedPct = meta.planDurationDays > 0
-    ? Math.min(100, Math.max(0, Math.round(((meta.planDurationDays - meta.daysLeft) / meta.planDurationDays) * 100)))
+  const elapsedPct = effectivePlanDurationDays > 0
+    ? Math.min(100, Math.max(0, Math.round(((effectivePlanDurationDays - effectiveDaysLeft) / effectivePlanDurationDays) * 100)))
     : 9;
   const ringCircumference = 2 * Math.PI * 29;
   const ringOffset = ringCircumference * (1 - quotaPct / 100);
@@ -1104,8 +1156,82 @@ export function AndroidAppPreview({
                         </button>
                       </div>
 
+                      {/* Animated Multi-Plan Selector (allows switching e.g. Pass MTN Flash 700 Mo vs VLESS Orange) */}
+                      {clientPlans.length > 0 && (
+                        <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#CBD5E1]">
+                              {lang === 'fr' ? 'Choisir mon forfait' : 'Choose my plan'}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#64748B]">
+                              {clientPlans.length} actif{clientPlans.length > 1 ? 's' : ''}
+                            </span>
+                          </div>
+                          <div className="space-y-1.5">
+                            {clientPlans.map((plan) => {
+                              const isSelected = plan.id === activePlan?.id;
+                              const rem = Math.max(0, plan.quotaTotalGo - plan.quotaUsedGo);
+                              const badgeLabel =
+                                plan.protocole === 'payload'
+                                  ? 'Payload'
+                                  : plan.protocole === 'udp'
+                                    ? 'UDP'
+                                    : plan.protocole === 'ssh'
+                                      ? 'SSH'
+                                      : 'VLESS';
+                              const badgeCls =
+                                plan.protocole === 'payload'
+                                  ? 'text-[#F59E0B] bg-[#F59E0B]/10 border-[#F59E0B]/30'
+                                  : plan.protocole === 'udp'
+                                    ? 'text-[#38BDF8] bg-[#38BDF8]/10 border-[#38BDF8]/30'
+                                    : plan.protocole === 'ssh'
+                                      ? 'text-[#C084FC] bg-[#C084FC]/10 border-[#C084FC]/30'
+                                      : 'text-[#10B981] bg-[#10B981]/10 border-[#10B981]/30';
+                              return (
+                                <button
+                                  key={plan.id}
+                                  type="button"
+                                  onClick={() => handleSelectPlan(plan)}
+                                  className={`w-full text-left rounded-lg px-3 py-2.5 border flex items-center justify-between gap-2 transition-all duration-300 ease-out active:scale-[0.98] ${
+                                    isSelected
+                                      ? 'bg-[#10B981]/12 border-[#10B981]/60 shadow-[0_0_16px_-4px_rgba(16,185,129,0.45)]'
+                                      : 'bg-[#0D1219]/80 border-[#1E293B] hover:border-[#334155]'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex items-center gap-2.5">
+                                    <span
+                                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 transition-all duration-300 ${
+                                        isSelected
+                                          ? 'bg-[#10B981] border-[#10B981] scale-105'
+                                          : 'border-[#475569] bg-transparent'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-2.5 h-2.5 text-[#04130E]" strokeWidth={3} />}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className={`text-xs font-semibold truncate transition-colors ${isSelected ? 'text-[#F1F5F9]' : 'text-[#CBD5E1]'}`}>
+                                        {plan.planNom}
+                                      </div>
+                                      <div className="text-[10px] text-[#94A3B8] tabular-nums">
+                                        {plan.unlimited
+                                          ? (lang === 'fr' ? 'Illimité' : 'Unlimited')
+                                          : `${formatDataSmart(rem)} restants`}{' '}
+                                        · {plan.daysLeft} j
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase shrink-0 ${badgeCls}`}>
+                                    {badgeLabel}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      )}
+
                       {/* Quota Card */}
-                      <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-4 space-y-4">
+                      <section className="rounded-xl bg-[#121821]/72 backdrop-blur-sm border border-[#1E293B] p-4 space-y-4 transition-all duration-300">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-medium text-[#94A3B8]">{t.planQuota}</span>
                           <button
@@ -1120,12 +1246,16 @@ export function AndroidAppPreview({
 
                         <div className="flex items-center justify-between gap-3">
                           <div>
-                            <div className="text-2xl font-bold text-[#F1F5F9] tabular-nums tracking-tight leading-none">
-                              {meta.unlimited ? (lang === 'fr' ? 'Illimité' : 'Unlimited') : formatGoFr(quotaRemaining)}
+                            <div className="text-2xl font-bold text-[#F1F5F9] tabular-nums tracking-tight leading-none transition-all duration-300">
+                              {effectiveUnlimited
+                                ? lang === 'fr'
+                                  ? 'Illimité'
+                                  : 'Unlimited'
+                                : formatDataSmart(quotaRemaining)}
                             </div>
                             <div className="text-xs text-[#10B981] mt-1">
-                              {meta.unlimited
-                                ? meta.serviceName || (lang === 'fr' ? 'Accès illimité' : 'Unlimited access')
+                              {effectiveUnlimited
+                                ? effectiveServiceName || (lang === 'fr' ? 'Accès illimité' : 'Unlimited access')
                                 : t.remaining}
                             </div>
                           </div>
@@ -1149,15 +1279,16 @@ export function AndroidAppPreview({
                                 strokeWidth="5.5"
                                 strokeLinecap="round"
                                 strokeDasharray={ringCircumference}
-                                strokeDashoffset={meta.unlimited ? 0 : ringOffset}
+                                strokeDashoffset={effectiveUnlimited ? 0 : ringOffset}
+                                className="transition-all duration-500 ease-out"
                               />
                             </svg>
                             <div className="absolute inset-0 flex flex-col items-center justify-center">
                               <span className="text-[11px] font-bold text-[#F1F5F9] tabular-nums">
-                                {meta.unlimited ? '∞' : `${quotaPct} %`}
+                                {effectiveUnlimited ? '∞' : `${quotaPct} %`}
                               </span>
                               <span className="text-[9px] text-[#64748B]">
-                                {meta.unlimited ? (lang === 'fr' ? 'libre' : 'open') : t.usedLabel}
+                                {effectiveUnlimited ? (lang === 'fr' ? 'libre' : 'open') : t.usedLabel}
                               </span>
                             </div>
                           </div>
@@ -1165,27 +1296,27 @@ export function AndroidAppPreview({
 
                         <div className="h-1.5 rounded-full bg-[#1E293B] overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-[#10B981]"
-                            style={{ width: `${meta.unlimited ? 100 : quotaPct}%` }}
+                            className="h-full rounded-full bg-[#10B981] transition-all duration-500 ease-out"
+                            style={{ width: `${effectiveUnlimited ? 100 : quotaPct}%` }}
                           />
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-[#1E293B] text-left">
                           <div className="pt-2">
                             <div className="text-xs font-semibold text-[#F1F5F9] tabular-nums">
-                              {formatGoFr(meta.quotaUsedGo)}
+                              {formatDataSmart(effectiveQuotaUsedGo)}
                             </div>
                             <div className="text-[10px] text-[#64748B]">{t.used}</div>
                           </div>
                           <div className="pt-2">
                             <div className="text-xs font-semibold text-[#F1F5F9] tabular-nums">
-                              {meta.unlimited ? '∞' : formatGoFr(meta.quotaTotalGo)}
+                              {effectiveUnlimited ? '∞' : formatDataSmart(effectiveQuotaTotalGo)}
                             </div>
                             <div className="text-[10px] text-[#64748B]">{t.total}</div>
                           </div>
                           <div className="pt-2">
                             <div className="text-xs font-semibold text-[#F1F5F9] tabular-nums truncate">
-                              {meta.expirationLabel}
+                              {effectiveExpirationLabel}
                             </div>
                             <div className="text-[10px] text-[#64748B]">{t.expiresOn}</div>
                           </div>
@@ -1226,27 +1357,27 @@ export function AndroidAppPreview({
                           </div>
 
                           <div className="divide-y divide-[#1E293B] text-[11px] pt-1">
-                            {meta.serviceName && (
+                            {effectiveServiceName && (
                               <div className="py-1.5 flex items-center justify-between gap-2">
                                 <span className="text-[#94A3B8]">
                                   {lang === 'fr' ? 'Service inclus' : 'Included service'}
                                 </span>
                                 <span className="font-semibold text-[#10B981] truncate text-right">
-                                  {meta.serviceName}
-                                  {meta.serviceProtocol === 'udp' ? ' · ZiVPN' : ' · KJVPN'}
+                                  {effectiveServiceName}
+                                  {effectiveServiceProtocol === 'udp' ? ' · ZiVPN' : ' · KJVPN'}
                                 </span>
                               </div>
                             )}
                             <div className="py-1.5 flex items-center justify-between">
                               <span className="text-[#94A3B8]">{t.daysLeft}</span>
                               <span className="font-semibold text-[#10B981] tabular-nums">
-                                {meta.daysLeft} jours
+                                {effectiveDaysLeft} jours
                               </span>
                             </div>
                             <div className="py-1.5 flex items-center justify-between">
                               <span className="text-[#94A3B8]">{t.planDuration}</span>
                               <span className="font-medium text-[#E2E8F0] tabular-nums">
-                                {meta.planDurationDays} jours
+                                {effectivePlanDurationDays} jours
                               </span>
                             </div>
                             <div className="py-1.5 flex items-center justify-between">
