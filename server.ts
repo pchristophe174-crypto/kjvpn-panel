@@ -200,6 +200,29 @@ async function start(): Promise<void> {
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
+    // In Vite 8 middlewareMode with ws disabled, @vite/client defaults hmrPort to 24678,
+    // which fails on Cloud Run (port 443 only). Point the dev-only client socket to the
+    // current origin so devHmrWss responds 101 cleanly without console errors.
+    app.get('/@vite/client', async (_req, res, next) => {
+      try {
+        const result = await vite.transformRequest('/@vite/client');
+        if (!result?.code) {
+          next();
+          return;
+        }
+        const patched = result.code
+          .replace(/const hmrPort = 24678;/, 'const hmrPort = null;')
+          .replace(
+            /const socketHost = `\$\{null \|\| importMetaUrl\.hostname\}:\$\{hmrPort \|\| importMetaUrl\.port\}\$\{"\/"\}`;/,
+            'const socketHost = `${importMetaUrl.host}/`;'
+          );
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.status(200).send(patched);
+      } catch {
+        next();
+      }
+    });
     app.use(vite.middlewares);
   }
 

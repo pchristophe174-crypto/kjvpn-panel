@@ -17,6 +17,7 @@ import {
   ZIVPN_OFFICIAL_URL,
   daysFromNow,
   downloadZivpnPlainFile,
+  formatDataSmart,
   formatDateFr,
   formatFcfa,
   formatGo,
@@ -658,7 +659,8 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
   const [confirmDel, setConfirmDel] = useState<KjvpnPlan | null>(null);
 
   const [nom, setNom] = useState('');
-  const [volumeGo, setVolumeGo] = useState('30');
+  const [volumeValue, setVolumeValue] = useState('30');
+  const [volumeUnit, setVolumeUnit] = useState<'mo' | 'go'>('go');
   const [dureeJours, setDureeJours] = useState('30');
   const [prixFcfa, setPrixFcfa] = useState('3500');
 
@@ -682,7 +684,8 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
     }
     setEditing(null);
     setNom('');
-    setVolumeGo('30');
+    setVolumeUnit('go');
+    setVolumeValue('30');
     setDureeJours('30');
     setPrixFcfa('3500');
     setModalOpen(true);
@@ -691,18 +694,38 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
   const openEdit = (p: KjvpnPlan) => {
     setEditing(p);
     setNom(p.nom);
-    setVolumeGo(String(p.volumeGo));
+    if (p.volumeGo > 0 && p.volumeGo < 1) {
+      setVolumeUnit('mo');
+      setVolumeValue(String(Math.round(p.volumeGo * 1024 * 100) / 100));
+    } else {
+      setVolumeUnit('go');
+      setVolumeValue(String(p.volumeGo));
+    }
     setDureeJours(String(p.dureeJours));
     setPrixFcfa(String(p.prixFcfa));
     setModalOpen(true);
   };
 
+  const handleUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === volumeUnit) return;
+    const current = Number(volumeValue);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setVolumeValue(String(converted));
+    }
+    setVolumeUnit(nextUnit);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const vol = Number(volumeGo);
+    const rawVol = Number(volumeValue);
+    const vol = volumeUnit === 'mo' ? rawVol / 1024 : rawVol;
     const dur = Number(dureeJours);
     const prix = Number(prixFcfa);
-    if (!nom.trim() || vol <= 0 || dur <= 0 || prix < 0) return;
+    if (!nom.trim() || !Number.isFinite(rawVol) || rawVol <= 0 || dur <= 0 || prix < 0) return;
 
     if (editing) {
       onUpdate(
@@ -714,7 +737,7 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
               : p
           ),
         }),
-        { op: 'Forfait modifié', desc: `${nom.trim()} (${formatGo(vol)} · ${dur} j)` }
+        { op: 'Forfait modifié', desc: `${nom.trim()} (${formatDataSmart(vol)} · ${dur} j)` }
       );
       onNotify(`Forfait « ${nom.trim()} » mis à jour.`);
     } else {
@@ -733,7 +756,7 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
       };
       onUpdate(
         (prev) => ({ ...prev, plans: [...prev.plans, created] }),
-        { op: 'Forfait créé', desc: `${created.nom} (${formatGo(vol)} · ${formatFcfa(prix)})` }
+        { op: 'Forfait créé', desc: `${created.nom} (${formatDataSmart(vol)} · ${formatFcfa(prix)})` }
       );
       onNotify(`Forfait « ${created.nom} » ajouté.`);
     }
@@ -790,7 +813,7 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
                 <tr key={p.id} className="hover:bg-[#171F2B] transition-colors">
                   <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">{p.nom}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
-                    {formatGo(p.volumeGo)}
+                    {formatDataSmart(p.volumeGo)}
                   </td>
                   <td className="py-3 px-4 text-right tabular-nums text-[#CBD5E1] whitespace-nowrap">
                     {p.dureeJours} jours
@@ -844,16 +867,53 @@ export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewPr
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#CBD5E1]">Volume (Go)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#CBD5E1]">
+                  Volume ({volumeUnit === 'mo' ? 'Mo' : 'Go'})
+                </label>
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleUnitSwitch('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      volumeUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleUnitSwitch('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      volumeUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
               <input
                 type="number"
-                min="0.1"
-                step="0.1"
+                min={volumeUnit === 'mo' ? '1' : '0.01'}
+                step="any"
                 required
-                value={volumeGo}
-                onChange={(e) => setVolumeGo(e.target.value)}
+                value={volumeValue}
+                onChange={(e) => setVolumeValue(e.target.value)}
+                placeholder={volumeUnit === 'mo' ? 'Ex : 500' : 'Ex : 10'}
                 className={inputCls}
               />
+              {Number(volumeValue) > 0 && (
+                <div className="text-[11px] text-[#64748B] font-mono">
+                  ={' '}
+                  {volumeUnit === 'mo'
+                    ? formatGo(Number(volumeValue) / 1024)
+                    : `${Math.round(Number(volumeValue) * 1024).toLocaleString('fr-FR')} Mo`}
+                </div>
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Durée (jours)</label>
@@ -1243,7 +1303,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
                 <option value="">Sélectionner un forfait…</option>
                 {scopedPlans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nom} — {formatGo(p.volumeGo)} · {p.dureeJours} j · {formatFcfa(p.prixFcfa)}
+                    {p.nom} — {formatDataSmart(p.volumeGo)} · {p.dureeJours} j · {formatFcfa(p.prixFcfa)}
                   </option>
                 ))}
               </select>

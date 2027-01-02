@@ -238,8 +238,18 @@ export function KjvpnClientPortalView({
         setChecking(false);
         return;
       }
-      if (remote.status && remote.status !== 404 && remote.status !== 0 && !localAccount) {
+      if (
+        remote.status === 401 ||
+        remote.status === 403 ||
+        remote.status === 429 ||
+        (remote.status && remote.status !== 0 && !localAccount)
+      ) {
         setError(remote.error);
+        setChecking(false);
+        return;
+      }
+      if (remote.status === 0 && !localAccount) {
+        setError('Impossible de joindre le serveur KJVPN. Vérifiez votre connexion et réessayez.');
         setChecking(false);
         return;
       }
@@ -367,14 +377,14 @@ export function KjvpnClientPortalView({
           <div className="border-b border-dotted border-[#1E293B]" />
         </header>
 
-        {!account ? (
+        {!account && !(isRemoteMode && portalCode.trim()) ? (
           <div className="rounded-3xl bg-[#101C25]/80 backdrop-blur-md border border-[#253B49]/80 p-6 text-center space-y-2 shadow-xl shadow-black/25">
             <div className="text-sm font-bold text-[#F1F5F9]">Lien de suivi introuvable</div>
             <p className="text-xs text-[#94A3B8] leading-relaxed">
               Vérifiez le lien reçu ou demandez à votre vendeur de vous renvoyer votre accès.
             </p>
           </div>
-        ) : !unlocked ? (
+        ) : !unlocked || !account ? (
           /* Clean Client Sign-in Card */
           <form
             onSubmit={handleLogin}
@@ -387,7 +397,7 @@ export function KjvpnClientPortalView({
               <div>
                 <h2 className="text-sm font-bold text-[#F1F5F9]">Accéder à mon suivi</h2>
                 <p className="text-[11px] font-mono text-[#64748B]">
-                  {account.portalCode || 'KJVPN-SUIVI'}
+                  {account?.portalCode || portalCode.trim().toUpperCase() || 'KJVPN-SUIVI'}
                 </p>
               </div>
             </div>
@@ -495,15 +505,36 @@ export function KjvpnClientPortalView({
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-5xl font-black tracking-tight text-[#F1F5F9] tabular-nums">
-                        {formatNumberFr(quotaRemaining)}
-                      </span>
-                      <span className="text-lg font-bold text-[#CBD5E1]">Go</span>
-                    </div>
-                    <div className="text-xs text-[#94A3B8] mt-1">
-                      restants sur {formatGo(quotaTotal)}
-                    </div>
+                    {quotaTotal <= 0 ? (
+                      <>
+                        <span className="text-3xl font-black tracking-tight text-[#F1F5F9]">
+                          Illimité
+                        </span>
+                        <div className="text-xs text-[#94A3B8] mt-1">
+                          {formatDataSmart(rawUsedFromLines)} utilisés
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {(() => {
+                          const remStr = formatDataSmart(quotaRemaining);
+                          const [numPart, unitPart] = remStr.split(' ');
+                          return (
+                            <div className="flex items-baseline gap-1">
+                              <span className="text-4xl sm:text-5xl font-black tracking-tight text-[#F1F5F9] tabular-nums">
+                                {numPart}
+                              </span>
+                              <span className="text-lg font-bold text-[#CBD5E1]">
+                                {unitPart || 'Mo'}
+                              </span>
+                            </div>
+                          );
+                        })()}
+                        <div className="text-xs text-[#94A3B8] mt-1">
+                          restants sur {formatDataSmart(quotaTotal)}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -513,13 +544,13 @@ export function KjvpnClientPortalView({
                 <div className="rounded-2xl bg-[#0D1219] border border-[#1E293B] p-3.5 space-y-1">
                   <div className="text-xs text-[#94A3B8]">Utilisés</div>
                   <div className="text-lg font-extrabold text-[#10B981] tabular-nums">
-                    {formatDataSmart(quotaUsed)}
+                    {formatDataSmart(quotaTotal > 0 ? quotaUsed : rawUsedFromLines)}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#0D1219] border border-[#1E293B] p-3.5 space-y-1">
                   <div className="text-xs text-[#94A3B8]">Forfait</div>
                   <div className="text-lg font-extrabold text-[#F1F5F9] tabular-nums">
-                    {formatGo(quotaTotal)}
+                    {quotaTotal > 0 ? formatDataSmart(quotaTotal) : 'Illimité'}
                   </div>
                 </div>
               </div>

@@ -405,6 +405,7 @@ export function KjvpnVlessAccountsView({
   const [uuidValue, setUuidValue] = useState('');
   const [uuidValue2, setUuidValue2] = useState('');
   const [quotaGo, setQuotaGo] = useState('10');
+  const [quotaUnit, setQuotaUnit] = useState<'mo' | 'go'>('go');
   const [dureeJours, setDureeJours] = useState('30');
   const [portalLogin, setPortalLogin] = useState('');
   const [portalPassword, setPortalPassword] = useState('');
@@ -425,6 +426,7 @@ export function KjvpnVlessAccountsView({
   const [editLine2Sni, setEditLine2Sni] = useState('');
   const [editLine2Port, setEditLine2Port] = useState('443');
   const [editQuotaGo, setEditQuotaGo] = useState('10');
+  const [editQuotaUnit, setEditQuotaUnit] = useState<'mo' | 'go'>('go');
   const [editExpiration, setEditExpiration] = useState('');
   const [editPortalLogin, setEditPortalLogin] = useState('');
   const [editPortalPassword, setEditPortalPassword] = useState('');
@@ -484,6 +486,7 @@ export function KjvpnVlessAccountsView({
     taken.add(maskUuid(u1));
     setUuidValue(u1);
     setUuidValue2(createUniqueUuid(taken));
+    setQuotaUnit('go');
     setQuotaGo('10');
     setDureeJours('30');
     setPortalLogin('');
@@ -515,7 +518,14 @@ export function KjvpnVlessAccountsView({
     setEditLine2Address(l2?.serverAdresse || acc.serverAdresse || '');
     setEditLine2Sni(l2?.sni || '');
     setEditLine2Port(String(l2?.port || acc.port || 443));
-    setEditQuotaGo(String(acc.quotaGo ?? 0));
+    const rawQuota = Number(acc.quotaGo ?? 0);
+    if (rawQuota > 0 && rawQuota < 1) {
+      setEditQuotaUnit('mo');
+      setEditQuotaGo(String(Math.round(rawQuota * 1024 * 100) / 100));
+    } else {
+      setEditQuotaUnit('go');
+      setEditQuotaGo(String(rawQuota));
+    }
     setEditExpiration(toDateInputValue(acc.expiration));
     setEditPortalLogin(acc.portalLogin || '');
     setEditPortalPassword('');
@@ -528,6 +538,36 @@ export function KjvpnVlessAccountsView({
       const next = Math.max(0, Math.round(((Number(cur) || 0) + delta) * 100) / 100);
       return String(next);
     });
+  };
+
+  const switchQuotaUnit = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === quotaUnit) return;
+    const cur = Number(quotaGo);
+    if (Number.isFinite(cur) && cur > 0) {
+      setQuotaGo(
+        String(
+          nextUnit === 'mo'
+            ? Math.round(cur * 1024 * 100) / 100
+            : Math.round((cur / 1024) * 10000) / 10000
+        )
+      );
+    }
+    setQuotaUnit(nextUnit);
+  };
+
+  const switchEditQuotaUnit = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === editQuotaUnit) return;
+    const cur = Number(editQuotaGo);
+    if (Number.isFinite(cur) && cur > 0) {
+      setEditQuotaGo(
+        String(
+          nextUnit === 'mo'
+            ? Math.round(cur * 1024 * 100) / 100
+            : Math.round((cur / 1024) * 10000) / 10000
+        )
+      );
+    }
+    setEditQuotaUnit(nextUnit);
   };
 
   const extendEditDays = (days: number) => {
@@ -612,7 +652,8 @@ export function KjvpnVlessAccountsView({
       );
       return;
     }
-    const cleanQuota = Math.max(0, Number(quotaGo) || 0);
+    const rawQuotaVal = Math.max(0, Number(quotaGo) || 0);
+    const cleanQuota = quotaUnit === 'mo' ? rawQuotaVal / 1024 : rawQuotaVal;
     const cleanDays = Math.max(1, Number(dureeJours) || 30);
 
     if (role === 'reseller' && cleanQuota > resellerRemainingGo) {
@@ -898,8 +939,9 @@ export function KjvpnVlessAccountsView({
     e.preventDefault();
     if (!editingAccount) return;
 
-    const nextQuota = Math.max(0, Number(editQuotaGo) || 0);
-    const deltaQuota = Math.round((nextQuota - (editingAccount.quotaGo || 0)) * 1000) / 1000;
+    const rawEditQuota = Math.max(0, Number(editQuotaGo) || 0);
+    const nextQuota = editQuotaUnit === 'mo' ? rawEditQuota / 1024 : rawEditQuota;
+    const deltaQuota = Math.round((nextQuota - (editingAccount.quotaGo || 0)) * 100000) / 100000;
 
     if (role === 'reseller' && deltaQuota > resellerRemainingGo) {
       onNotify(
@@ -1681,10 +1723,25 @@ export function KjvpnVlessAccountsView({
                       )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-mono text-[#CBD5E1]">{formatGo(acc.quotaGo)}</div>
+                      <div className="font-mono text-[#CBD5E1]">
+                        {acc.quotaGo > 0 ? formatDataSmart(acc.quotaGo) : 'Illimité'}
+                      </div>
                       <div className="text-[10px] font-mono text-[#10B981]">
                         {formatDataSmart(totalUsed)} utilisés
                       </div>
+                      {acc.quotaGo > 0 ? (
+                        <div
+                          className={`text-[10px] font-mono ${
+                            totalUsed >= acc.quotaGo ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'
+                          }`}
+                        >
+                          {totalUsed >= acc.quotaGo
+                            ? 'Reste : 0 Mo (épuisé)'
+                            : `Reste : ${formatDataSmart(Math.max(0, acc.quotaGo - totalUsed))}`}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] font-mono text-[#64748B]">Reste : Illimité</div>
+                      )}
                       {accLines.length > 1 && (
                         <div className="text-[10px] font-mono text-[#64748B]">
                           {accLines
@@ -2199,16 +2256,43 @@ export function KjvpnVlessAccountsView({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#CBD5E1]">
-                Quota (Go)
-                {role === 'reseller' ? ` · dispo ${formatGo(resellerRemainingGo)}` : ''}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#CBD5E1]">
+                  Quota ({quotaUnit === 'mo' ? 'Mo' : 'Go'})
+                  {role === 'reseller' ? ` · dispo ${formatGo(resellerRemainingGo)}` : ''}
+                </label>
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => switchQuotaUnit('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      quotaUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchQuotaUnit('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      quotaUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
               <input
                 type="number"
                 min={0}
-                step="0.5"
+                step="any"
                 value={quotaGo}
                 onChange={(e) => setQuotaGo(e.target.value)}
+                placeholder={quotaUnit === 'mo' ? 'Ex : 500 (0 = illimité)' : 'Ex : 10 (0 = illimité)'}
                 className={`${inputCls} font-mono`}
               />
             </div>
@@ -2404,31 +2488,57 @@ export function KjvpnVlessAccountsView({
             <div className="rounded-xl bg-[#0B0F14] border border-[#1E293B] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-[#CBD5E1]">
-                  Quota total (Go)
+                  Quota total ({editQuotaUnit === 'mo' ? 'Mo' : 'Go'})
                 </label>
-                {role === 'reseller' && (
-                  <span className="text-[11px] text-[#94A3B8]">
-                    Dispo : {formatGo(resellerRemainingGo)}
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {role === 'reseller' && (
+                    <span className="text-[11px] text-[#94A3B8]">
+                      Dispo : {formatGo(resellerRemainingGo)}
+                    </span>
+                  )}
+                  <div className="inline-flex rounded-md border border-[#1E293B] bg-[#121821] p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => switchEditQuotaUnit('mo')}
+                      className={`px-2 py-0.5 rounded transition-colors ${
+                        editQuotaUnit === 'mo'
+                          ? 'bg-[#10B981] text-[#04130E]'
+                          : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Mo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchEditQuotaUnit('go')}
+                      className={`px-2 py-0.5 rounded transition-colors ${
+                        editQuotaUnit === 'go'
+                          ? 'bg-[#10B981] text-[#04130E]'
+                          : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Go
+                    </button>
+                  </div>
+                </div>
               </div>
               <input
                 type="number"
                 min={0}
-                step="0.5"
+                step="any"
                 value={editQuotaGo}
                 onChange={(e) => setEditQuotaGo(e.target.value)}
                 className={`${inputCls} font-mono`}
               />
               <div className="flex flex-wrap gap-1.5">
-                {[-5, -1, 1, 5, 10].map((d) => (
+                {(editQuotaUnit === 'mo' ? [-100, -50, 50, 100, 500] : [-5, -1, 1, 5, 10]).map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => adjustEditQuota(d)}
                     className="px-2.5 py-1 rounded-md border border-[#1E293B] hover:border-[#10B981]/50 bg-[#121821] text-[11px] font-mono font-semibold text-[#CBD5E1] hover:text-[#10B981] transition-colors"
                   >
-                    {d > 0 ? `+${d}` : d} Go
+                    {d > 0 ? `+${d}` : d} {editQuotaUnit === 'mo' ? 'Mo' : 'Go'}
                   </button>
                 ))}
               </div>
