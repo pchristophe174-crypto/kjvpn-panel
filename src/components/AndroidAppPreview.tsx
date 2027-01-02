@@ -435,8 +435,8 @@ export function AndroidAppPreview({
     if (!clean) {
       setTokenError(
         lang === 'fr'
-          ? 'Saisissez un jeton au format KJVPN-XXXX-XXXX-XXXX.'
-          : 'Enter a valid KJVPN-XXXX-XXXX-XXXX token.'
+          ? 'Saisissez un code au format KJVPN-USER-XXXX-XXXX.'
+          : 'Enter a valid KJVPN-USER-XXXX-XXXX code.'
       );
       return;
     }
@@ -462,8 +462,8 @@ export function AndroidAppPreview({
     if (clean.length < 6) {
       setTokenError(
         lang === 'fr'
-          ? 'Saisissez un jeton au format KJVPN-XXXX-XXXX-XXXX.'
-          : 'Enter a valid KJVPN-XXXX-XXXX-XXXX token.'
+          ? 'Saisissez un code au format KJVPN-USER-XXXX-XXXX.'
+          : 'Enter a valid KJVPN-USER-XXXX-XXXX code.'
       );
       return;
     }
@@ -824,7 +824,7 @@ export function AndroidAppPreview({
                         setTokenInput(e.target.value);
                         if (tokenError) setTokenError('');
                       }}
-                      placeholder="KJVPN-XXXX-XXXX-XXXX"
+                      placeholder="KJVPN-USER-XXXX-XXXX"
                       className="w-full min-h-[46px] rounded-xl bg-[#0B0F14]/90 border border-[#10B981]/50 px-3.5 text-sm font-mono text-[#F1F5F9] placeholder-[#64748B] focus:outline-none focus:border-[#34D399]"
                     />
                     {tokenError && <p className="text-[11px] text-[#FCA5A5]">{tokenError}</p>}

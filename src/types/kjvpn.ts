@@ -3,10 +3,12 @@ export type KjvpnRole = 'admin' | 'subadmin' | 'reseller';
 export type KjvpnAdminPage =
   | 'dashboard'
   | 'clients'
+  | 'distribute'
   | 'plans'
   | 'subscriptions'
   | 'devices'
   | 'servers'
+  | 'vlessAccounts'
   | 'vouchers'
   | 'campaigns'
   | 'services'
@@ -20,8 +22,10 @@ export type KjvpnAdminPage =
 export type KjvpnResellerPage =
   | 'dashboard'
   | 'clients'
+  | 'plans'
   | 'protocols'
   | 'distribute'
+  | 'vlessAccounts'
   | 'subscriptions'
   | 'devices'
   | 'services'
@@ -45,6 +49,8 @@ export interface KjvpnPlan {
   volumeGo: number;
   dureeJours: number;
   prixFcfa: number;
+  ownerRole?: KjvpnRole;
+  ownerId?: string | null;
 }
 
 export interface KjvpnSubscription {
@@ -71,6 +77,14 @@ export interface KjvpnDevice {
   jetonActivation?: string;
   statut: 'autorise' | 'bloque';
   createdAt: string;
+  // Métadonnées non-secrètes pour un accès UDP ZiVPN ou un serveur relais (aucun mot de passe stocké ici)
+  zivpnHost?: string;
+  zivpnPort?: string;
+  zivpnObfs?: string;
+  hasZivpnPassword?: boolean;
+  sourceMode?: 'own' | 'relay';
+  relayHost?: string;
+  relayPort?: string;
 }
 
 export type ServerKind = 'vless' | 'udp' | 'payload' | 'ssh';
@@ -83,6 +97,7 @@ export interface KjvpnServer {
   domaine: string;
   port: number;
   kind?: ServerKind;
+  sourceMode?: 'own' | 'relay';
   protocole: ServerProtocol;
   securite: ServerSecurity;
   sni: string;
@@ -94,6 +109,16 @@ export interface KjvpnServer {
   proxyTargetHost?: string;
   proxyAllowedPath?: string;
   proxyAllowInsecureTls?: boolean;
+  // Paramètres non secrets extraits du lien vless:// importé (ordre + options : fp, alpn, allowInsecure, pbk, sid, flow…)
+  vlessExtraParams?: Record<string, string>;
+  vlessParamOrder?: string[];
+  // Double profil opérateur (même Host, 2 adresses + 2 SNI pour générer 2 liens VLESS par client)
+  primaryOperatorLabel?: string;
+  secondaryEnabled?: boolean;
+  secondaryLabel?: string;
+  secondaryAddress?: string;
+  secondarySni?: string;
+  secondaryPort?: number;
   // UDP (modèle ZiVPN)
   udpPortRange?: string;
   udpObfs?: string;
@@ -115,6 +140,8 @@ export interface KjvpnSubAdminPermissions {
   plans: boolean;
   services: boolean;
   servers: boolean;
+  relayServers?: boolean;
+  vlessAccounts?: boolean;
   vouchers: boolean;
   campaigns: boolean;
   settings: boolean;
@@ -123,6 +150,7 @@ export interface KjvpnSubAdminPermissions {
 export interface KjvpnSubAdmin {
   id: string;
   identifiant: string;
+  email?: string;
   nom: string;
   telephone: string;
   statut: 'actif' | 'suspendu';
@@ -134,6 +162,7 @@ export interface KjvpnSubAdmin {
 export interface KjvpnReseller {
   id: string;
   identifiant: string;
+  email?: string;
   nom: string;
   telephone: string;
   quotaTotalGo: number;
@@ -141,6 +170,8 @@ export interface KjvpnReseller {
   statut: 'actif' | 'suspendu';
   expiration: string;
   allowedProtocols?: ServerKind[];
+  allowRelayServers?: boolean;
+  allowVlessAccounts?: boolean;
   subAdminId?: string | null;
 }
 
@@ -191,8 +222,12 @@ export interface KjvpnTicket {
   categorie: 'reabonnement' | 'technique' | 'facturation' | 'autre';
   resellerId: string;
   resellerNom: string;
+  subAdminId?: string | null;
+  escalatedToAdmin?: boolean;
+  escalatedAt?: string;
   statut: 'ouvert' | 'resolu';
   nonLuReseller: boolean;
+  nonLuSubAdmin?: boolean;
   nonLuAdmin: boolean;
   updatedAt: string;
   messages: KjvpnTicketMessage[];
@@ -207,12 +242,60 @@ export interface KjvpnHistoryEntry {
   resellerId?: string | null;
 }
 
+export interface KjvpnVlessLine {
+  id: string;
+  label: string;
+  serverAdresse: string;
+  port: number;
+  sni: string;
+  uuidMasked: string;
+  usedGo?: number;
+}
+
+export interface KjvpnVlessAccount {
+  id: string;
+  nom: string;
+  clientId?: string | null;
+  clientNom: string;
+  serverId?: string | null;
+  serverNom: string;
+  serverAdresse: string;
+  port: number;
+  vlessMode?: 'direct' | 'ws-proxy';
+  allowInsecure?: boolean;
+  transport: 'ws' | 'tcp' | 'grpc';
+  security: 'tls' | 'reality' | 'none';
+  path?: string;
+  host: string;
+  sni: string;
+  vlessExtraParams?: Record<string, string>;
+  vlessParamOrder?: string[];
+  uuidMasked: string;
+  lines?: KjvpnVlessLine[];
+  quotaGo: number;
+  quotaUsedGo?: number;
+  expiration: string;
+  statut: 'actif' | 'suspendu';
+  ownerRole: KjvpnRole;
+  ownerId?: string | null;
+  resellerId?: string | null;
+  portalCode?: string;
+  portalLogin?: string;
+  hasPortalPassword?: boolean;
+  portalSalt?: string;
+  portalHash?: string;
+  createdAt: string;
+}
+
 export interface KjvpnState {
   clients: KjvpnClient[];
   plans: KjvpnPlan[];
   subscriptions: KjvpnSubscription[];
   devices: KjvpnDevice[];
   servers: KjvpnServer[];
+  vlessAccounts?: KjvpnVlessAccount[];
+  vlessDefaultHost?: string;
+  vlessDefaultSni?: string;
   resellers: KjvpnReseller[];
   subAdmins: KjvpnSubAdmin[];
   vouchers: KjvpnVoucher[];

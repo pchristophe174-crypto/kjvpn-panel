@@ -1,16 +1,36 @@
 import { FormEvent, useState } from 'react';
-import { Eye, Lock, Pencil, Plus, ShieldCheck, Trash2, UserCog, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserCog,
+  X,
+} from 'lucide-react';
 import type {
   KjvpnState,
   KjvpnSubAdmin,
   KjvpnSubAdminPermissions,
 } from '../../types/kjvpn';
 import {
+  DEFAULT_PHONE_PREFIX,
+  PANEL_LOGIN_URL,
   SUBADMIN_PERMISSION_KEYS,
   SUBADMIN_PRESETS,
   computeSubAdminAccessPct,
   daysFromNow,
+  formatAccountShareText,
   formatDateFr,
+  formatKjvpnEmail,
+  generateAccountPassword,
+  normalizeCameroonPhone,
+  normalizeSubAdminPermissions,
   uid,
 } from '../../lib/kjvpnData';
 
@@ -38,10 +58,18 @@ export function KjvpnSubAdminsView({
   const [editing, setEditing] = useState<KjvpnSubAdmin | null>(null);
   const [nom, setNom] = useState('');
   const [identifiant, setIdentifiant] = useState('');
-  const [telephone, setTelephone] = useState('');
+  const [telephone, setTelephone] = useState(DEFAULT_PHONE_PREFIX);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [days, setDays] = useState('30');
   const [perms, setPerms] = useState<KjvpnSubAdminPermissions>({ ...SUBADMIN_PRESETS['80'] });
   const [assignedResellerIds, setAssignedResellerIds] = useState<string[]>([]);
+  const [createdCreds, setCreatedCreds] = useState<{
+    nom: string;
+    email: string;
+    password: string;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
 
   const activeCount = state.subAdmins.filter((s) => s.statut === 'actif').length;
   const avgAccess =
@@ -57,7 +85,9 @@ export function KjvpnSubAdminsView({
     setEditing(null);
     setNom('');
     setIdentifiant('');
-    setTelephone('');
+    setTelephone(DEFAULT_PHONE_PREFIX);
+    setPassword('');
+    setShowPassword(false);
     setDays('30');
     setPerms({ ...SUBADMIN_PRESETS['80'] });
     setAssignedResellerIds([]);
@@ -68,13 +98,15 @@ export function KjvpnSubAdminsView({
     setEditing(sa);
     setNom(sa.nom);
     setIdentifiant(sa.identifiant);
-    setTelephone(sa.telephone);
+    setTelephone(sa.telephone || DEFAULT_PHONE_PREFIX);
+    setPassword('');
+    setShowPassword(false);
     setDays(
       String(
         Math.max(1, Math.ceil((new Date(sa.expiration).getTime() - Date.now()) / 86400000))
       )
     );
-    setPerms({ ...sa.permissions });
+    setPerms(normalizeSubAdminPermissions(sa.permissions));
     setAssignedResellerIds(
       state.resellers.filter((r) => r.subAdminId === sa.id).map((r) => r.id)
     );
@@ -91,12 +123,20 @@ export function KjvpnSubAdminsView({
     );
   };
 
+  const computedEmail = formatKjvpnEmail(identifiant.trim() || nom.trim());
+
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
     const cleanName = nom.trim();
-    const cleanId = identifiant.trim().toLowerCase().replace(/\s+/g, '.') || uid('sa');
+    const cleanEmail = formatKjvpnEmail(identifiant.trim() || cleanName);
+    const cleanId = cleanEmail.split('@')[0];
+    const cleanPwd = password.trim();
     const cleanDays = Math.max(1, Math.min(365, Number(days) || 30));
     if (!cleanName) return;
+    if (!editing && cleanPwd.length < 6) {
+      onNotify('Choisissez un mot de passe d’au moins 6 caractères.');
+      return;
+    }
 
     const targetId = editing?.id || uid('sadm');
     const accessPct = computeSubAdminAccessPct(perms);
@@ -110,7 +150,8 @@ export function KjvpnSubAdminsView({
                     ...s,
                     nom: cleanName,
                     identifiant: cleanId,
-                    telephone: telephone.trim(),
+                    email: cleanEmail,
+                    telephone: normalizeCameroonPhone(telephone),
                     expiration: daysFromNow(cleanDays),
                     permissions: { ...perms },
                   }
@@ -121,7 +162,8 @@ export function KjvpnSubAdminsView({
                 id: targetId,
                 nom: cleanName,
                 identifiant: cleanId,
-                telephone: telephone.trim(),
+                email: cleanEmail,
+                telephone: normalizeCameroonPhone(telephone),
                 statut: 'actif' as const,
                 expiration: daysFromNow(cleanDays),
                 permissions: { ...perms },
@@ -144,15 +186,24 @@ export function KjvpnSubAdminsView({
       },
       {
         op: editing ? 'Sous-admin modifié' : 'Sous-admin créé',
-        desc: `${cleanName} · Accès ${accessPct} %`,
+        desc: `${cleanName} (${cleanEmail}) · Accès ${accessPct} %`,
       }
     );
 
     setModalOpen(false);
+    if (!editing || cleanPwd.length >= 6) {
+      setCopiedCreds(false);
+      setCreatedCreds({
+        nom: cleanName,
+        email: cleanEmail,
+        password: cleanPwd,
+      });
+    }
+    setPassword('');
     onNotify(
       editing
         ? `Accréditations mises à jour pour ${cleanName} (${accessPct} %).`
-        : `Sous-admin ${cleanName} créé (${accessPct} %).`
+        : `Sous-admin ${cleanName} créé (${cleanEmail}).`
     );
   };
 
@@ -264,7 +315,7 @@ export function KjvpnSubAdminsView({
                       </span>
                     </div>
                     <p className="text-xs text-[#94A3B8] font-mono">
-                      {sa.identifiant} {sa.telephone ? `· ${sa.telephone}` : ''} · Expire le {formatDateFr(sa.expiration)}
+                      {sa.email || formatKjvpnEmail(sa.identifiant || sa.nom)} {sa.telephone ? `· ${sa.telephone}` : ''} · Expire le {formatDateFr(sa.expiration)}
                     </p>
                   </div>
 
@@ -342,16 +393,32 @@ export function KjvpnSubAdminsView({
                   </div>
                 </div>
 
-                <p className="text-xs text-[#94A3B8] pt-1 border-t border-[#1E293B]">
-                  Revendeurs rattachés :{' '}
-                  {ownedResellers.length === 0 ? (
-                    <span className="text-[#64748B]">aucun pour le moment</span>
-                  ) : (
-                    <span className="text-[#F1F5F9] font-medium">
-                      {ownedResellers.map((r) => r.nom).join(', ')}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8] pt-2 border-t border-[#1E293B]">
+                  <div>
+                    Revendeurs rattachés ({ownedResellers.length}) :{' '}
+                    {ownedResellers.length === 0 ? (
+                      <span className="text-[#64748B]">aucun pour le moment</span>
+                    ) : (
+                      <span className="text-[#F1F5F9] font-medium">
+                        {ownedResellers.map((r) => r.nom).join(', ')}
+                      </span>
+                    )}
+                  </div>
+                  {ownedResellers.length > 0 && (
+                    <div className="font-mono tabular-nums text-[11px] text-[#CBD5E1]">
+                      {
+                        state.clients.filter(
+                          (c) =>
+                            c.resellerId &&
+                            ownedResellers.some((r) => r.id === c.resellerId)
+                        ).length
+                      }{' '}
+                      client(s) ·{' '}
+                      {ownedResellers.reduce((acc, r) => acc + (r.quotaUtiliseGo || 0), 0)} /{' '}
+                      {ownedResellers.reduce((acc, r) => acc + (r.quotaTotalGo || 0), 0)} Go consommés
+                    </div>
                   )}
-                </p>
+                </div>
               </div>
             );
           })
@@ -401,21 +468,61 @@ export function KjvpnSubAdminsView({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-[#CBD5E1]">Identifiant</label>
+                  <label className="text-xs font-medium text-[#CBD5E1]">Identifiant (avant @kjfbtech.xyz)</label>
                   <input
                     value={identifiant}
                     onChange={(e) => setIdentifiant(e.target.value)}
-                    placeholder="ex : coord.ouest"
+                    placeholder="auto selon le nom"
                     className={`${inputCls} font-mono`}
                   />
+                  <div className="text-[11px] text-[#10B981] font-mono">
+                    Email : {computedEmail}
+                  </div>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="text-xs font-medium text-[#CBD5E1]">
+                    {editing ? 'Nouveau mot de passe (optionnel)' : 'Mot de passe choisi (min. 6 caractères)'}
+                  </label>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required={!editing}
+                        minLength={editing ? undefined : 6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={editing ? 'Laisser vide pour ne pas changer' : 'Mot de passe du sous-admin'}
+                        className={`${inputCls} font-mono pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((p) => !p)}
+                        aria-label="Afficher ou masquer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#64748B] hover:text-[#CBD5E1]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPassword(generateAccountPassword(12));
+                        setShowPassword(true);
+                      }}
+                      className={btnGhost}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Générer
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-[#CBD5E1]">Téléphone</label>
+                  <label className="text-xs font-medium text-[#CBD5E1]">Téléphone (Cameroun)</label>
                   <input
                     value={telephone}
                     onChange={(e) => setTelephone(e.target.value)}
-                    placeholder="+223 ..."
-                    className={inputCls}
+                    placeholder="237 6XX XX XX XX"
+                    className={`${inputCls} font-mono`}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -436,14 +543,16 @@ export function KjvpnSubAdminsView({
                 <span className="text-xs font-medium text-[#CBD5E1]">
                   Niveaux rapides d’autorisation
                 </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['80', '90', '100'] as const).map((level) => (
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(['40', '50', '80', '90', '100'] as const).map((level) => (
                     <button
                       key={level}
                       type="button"
                       onClick={() => setPerms({ ...SUBADMIN_PRESETS[level] })}
-                      className="min-h-[38px] rounded-lg bg-[#0B0F14] hover:bg-[#10B981]/12 border border-[#1E293B] hover:border-[#10B981]/50 text-xs font-semibold text-[#F1F5F9] transition-colors cursor-pointer"
+                      className="min-h-[38px] px-2 rounded-lg bg-[#0B0F14] hover:bg-[#10B981]/12 border border-[#1E293B] hover:border-[#10B981]/50 text-xs font-semibold text-[#F1F5F9] transition-colors cursor-pointer"
                     >
+                      {level === '40' && 'Basique (40 %)'}
+                      {level === '50' && 'Modéré (50 %)'}
                       {level === '80' && 'Standard (60 %)'}
                       {level === '90' && 'Étendu (80 %)'}
                       {level === '100' && 'Complet (100 %)'}
@@ -457,7 +566,7 @@ export function KjvpnSubAdminsView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {SUBADMIN_PERMISSION_KEYS.map((item) => {
-                  const checked = perms[item.key];
+                  const checked = Boolean(perms[item.key]);
                   return (
                     <label
                       key={item.key}
@@ -528,6 +637,68 @@ export function KjvpnSubAdminsView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {createdCreds && (
+        <div
+          className="fixed inset-0 z-50 bg-[#05080C]/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCreatedCreds(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#121821] border border-[#10B981]/40 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-base font-bold text-[#F1F5F9]">Identifiants Sous-Admin générés</h3>
+              <p className="text-xs text-[#94A3B8] mt-1">
+                Transmettez ces accès à <span className="text-[#F1F5F9] font-medium">{createdCreds.nom}</span>. Le mot de passe n’est pas conservé dans le navigateur.
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#0B0F14] border border-[#1E293B] p-4 space-y-2 text-xs font-mono">
+              <div className="break-all">
+                <span className="text-[#64748B]">Lien du panel : </span>
+                <span className="text-[#38BDF8] font-semibold select-all">{PANEL_LOGIN_URL}</span>
+              </div>
+              <div>
+                <span className="text-[#64748B]">Email : </span>
+                <span className="text-[#10B981] font-semibold select-all">{createdCreds.email}</span>
+              </div>
+              {createdCreds.password && (
+                <div>
+                  <span className="text-[#64748B]">Mot de passe : </span>
+                  <span className="text-[#F1F5F9] font-semibold select-all">{createdCreds.password}</span>
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const text = formatAccountShareText({
+                    roleLabel: 'Sous-Admin',
+                    nom: createdCreds.nom,
+                    email: createdCreds.email,
+                    password: createdCreds.password,
+                  });
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setCopiedCreds(true);
+                    onNotify('Identifiants et lien copiés.');
+                  } catch {
+                    onNotify('Copie impossible.');
+                  }
+                }}
+                className={btnPrimary}
+              >
+                {copiedCreds ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCreds ? 'Copié' : 'Copier les identifiants'}
+              </button>
+              <button type="button" onClick={() => setCreatedCreds(null)} className={btnGhost}>
+                Fermer
+              </button>
+            </div>
           </div>
         </div>
       )}

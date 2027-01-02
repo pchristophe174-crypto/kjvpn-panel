@@ -912,7 +912,14 @@ class SessionStorage(private val context: Context) {
 
     fun getHardwareDeviceId(): String {
         val cached = uiPrefs.getString("hardware_device_uid", null)
-        if (!cached.isNullOrBlank()) return cached
+        if (!cached.isNullOrBlank()) {
+            if (cached.startsWith("KJV-")) {
+                val upgraded = "KJVPN-" + cached.removePrefix("KJV-")
+                uiPrefs.edit().putString("hardware_device_uid", upgraded).apply()
+                return upgraded
+            }
+            return cached
+        }
         val raw = runCatching {
             android.provider.Settings.Secure.getString(
                 context.contentResolver,
@@ -923,7 +930,7 @@ class SessionStorage(private val context: Context) {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(("kjvpn-device:" + seed).toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02X".format(it) }.take(12)
-        val formatted = "KJV-\${hex.substring(0, 4)}-\${hex.substring(4, 8)}-\${hex.substring(8, 12)}"
+        val formatted = "KJVPN-\${hex.substring(0, 4)}-\${hex.substring(4, 8)}-\${hex.substring(8, 12)}"
         uiPrefs.edit().putString("hardware_device_uid", formatted).apply()
         return formatted
     }
@@ -1249,12 +1256,12 @@ fun KjvpnSplashScreen(onFinished: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        val steps = 48
+        val steps = 25
         for (i in 1..steps) {
             progress = i / steps.toFloat()
-            delay(45)
+            delay(32)
         }
-        delay(220)
+        delay(100)
         onFinished()
     }
 
@@ -1820,7 +1827,7 @@ fun ActivationScreen(
                         onValueChange = { tokenInput = it },
                         placeholder = {
                             Text(
-                                "KJVPN-XXXX-XXXX-XXXX",
+                                "KJVPN-USER-XXXX-XXXX",
                                 color = TextMuted.copy(alpha = 0.65f),
                                 fontFamily = FontFamily.Monospace
                             )
@@ -3211,6 +3218,15 @@ class VlessVpnService : VpnService() {
                 SessionStorage.appendLog(this@VlessVpnService, "INFO", "Démarrage tunnel · " + label)
                 val safeConfig = sanitizeConfigForMissingGeoDat(configJson)
 
+                if (
+                    safeConfig.contains("c2VjcmV0LXB1YmxpYy1rZXktZGVtby12bGVzcy1yZWFsaXR5") ||
+                    safeConfig.contains("Z3JwYy1yZWFsaXR5LWRlbW8ta2V5LXZlbHRyby0yMDI2")
+                ) {
+                    throw IllegalStateException(
+                        "Aucun serveur VPN réel n’est encore chargé sur cet appareil. Synchronisez votre abonnement depuis le panel puis réessayez."
+                    )
+                }
+
                 val builder = Builder()
                     .setSession("KJVPN")
                     .setMtu(MTU)
@@ -3500,7 +3516,7 @@ data class VlessEndpoint(
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.Material.NoActionBar">
+            android:theme="@style/Theme.Kjvpn.Launch">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -3542,6 +3558,33 @@ data class VlessEndpoint(
 </resources>
 `;
 
+  const stylesXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kjvpn.Launch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0F14</item>
+        <item name="android:colorBackground">#0B0F14</item>
+        <item name="android:statusBarColor">#0B0F14</item>
+        <item name="android:navigationBarColor">#0B0F14</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
+`;
+
+  const stylesV31Xml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kjvpn.Launch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0F14</item>
+        <item name="android:colorBackground">#0B0F14</item>
+        <item name="android:statusBarColor">#0B0F14</item>
+        <item name="android:navigationBarColor">#0B0F14</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#0B0F14</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0B0F14</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+</resources>
+`;
+
   const appGradleKts = `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -3556,8 +3599,8 @@ android {
         applicationId = "com.kjvpn.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 73
-        versionName = "1.0.72"
+        versionCode = 74
+        versionName = "1.0.73"
 
         // URL HTTPS active de votre backend Express KJVPN
         buildConfigField("String", "API_BASE_URL", "\\"https://kjvpn.kjfbtech.xyz:8443\\"")
@@ -3889,6 +3932,22 @@ class UsageTracker {
       language: 'xml',
       summary: 'Nom officiel KJVPN de l’application et de la tuile rapide.',
       content: stringsXml,
+    },
+    {
+      id: 'styles',
+      filename: 'styles.xml',
+      path: 'app/src/main/res/values/styles.xml',
+      language: 'xml',
+      summary: 'Thème de lancement sombre #0B0F14 pour supprimer l’écran gris au démarrage.',
+      content: stylesXml,
+    },
+    {
+      id: 'styles-v31',
+      filename: 'styles.xml (Android 12+)',
+      path: 'app/src/main/res/values-v31/styles.xml',
+      language: 'xml',
+      summary: 'Splash screen Android 12+ sur fond #0B0F14 sans carré blanc autour de l’icône.',
+      content: stylesV31Xml,
     },
     {
       id: 'app-gradle',

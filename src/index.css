@@ -53,3 +53,22 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* Soft frosted cards across all KJVPN panels so the animated constellation glows through */
+.kjvpn-panel-shell main [class*="bg-[#121821]"] {
+  background-color: rgba(16, 28, 37, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-color: rgba(45, 72, 88, 0.62);
+}
+
+.kjvpn-panel-shell main [class*="bg-[#0D1219]"] {
+  background-color: rgba(11, 21, 29, 0.72);
+  border-color: rgba(38, 61, 75, 0.65);
+}
+
+.kjvpn-panel-shell aside [class*="bg-[#0B0F14]"] {
+  background-color: rgba(9, 19, 27, 0.72);
+  border-color: rgba(38, 61, 75, 0.65);
+}
+

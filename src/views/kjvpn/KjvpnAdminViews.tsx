@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Copy, Download, ExternalLink, Eye, EyeOff, KeyRound, Pencil, Plus, Search, Trash2, Wifi } from 'lucide-react';
 import type {
   KjvpnClient,
   KjvpnDevice,
@@ -13,11 +13,17 @@ import type {
   ServerSecurity,
 } from '../../types/kjvpn';
 import {
+  DEFAULT_PHONE_PREFIX,
+  ZIVPN_OFFICIAL_URL,
   daysFromNow,
+  downloadZivpnPlainFile,
   formatDateFr,
   formatFcfa,
   formatGo,
+  formatZivpnShareText,
+  generateZivpnPassword,
   getSubscriptionStatus,
+  normalizeCameroonPhone,
   parseVlessDomainCheck,
   uid,
 } from '../../lib/kjvpnData';
@@ -49,8 +55,33 @@ export function KjvpnClientsView({ state, role, onUpdate, onNotify }: SharedView
   const [confirmDel, setConfirmDel] = useState<KjvpnClient | null>(null);
 
   const [nom, setNom] = useState('');
-  const [telephone, setTelephone] = useState('');
+  const [telephone, setTelephone] = useState(DEFAULT_PHONE_PREFIX);
   const [statut, setStatut] = useState<'actif' | 'suspendu'>('actif');
+  const [withZivpn, setWithZivpn] = useState(false);
+  const [zivpnServerId, setZivpnServerId] = useState('');
+  const [zivpnPassword, setZivpnPassword] = useState('');
+  const [zivpnDays, setZivpnDays] = useState('30');
+  const [showZivpnPwd, setShowZivpnPwd] = useState(false);
+  const [createdZivpnCard, setCreatedZivpnCard] = useState<{
+    clientNom: string;
+    host: string;
+    port: string;
+    obfs: string;
+    password: string;
+    expirationIso: string;
+  } | null>(null);
+
+  const udpServers = useMemo(
+    () => state.servers.filter((s) => getServerKind(s) === 'udp' || s.kind === 'udp'),
+    [state.servers]
+  );
+
+  const canCreateZivpn = useMemo(() => {
+    if (role !== 'reseller') return true;
+    const reseller = state.resellers.find((r) => r.id === state.activeResellerId);
+    const allowed = reseller?.allowedProtocols || ['vless'];
+    return allowed.includes('udp');
+  }, [role, state.resellers, state.activeResellerId]);
 
   const scopedClients = useMemo(() => {
     const base =
@@ -68,47 +99,147 @@ export function KjvpnClientsView({ state, role, onUpdate, onNotify }: SharedView
   const openCreate = () => {
     setEditing(null);
     setNom('');
-    setTelephone('');
+    setTelephone(DEFAULT_PHONE_PREFIX);
     setStatut('actif');
+    setWithZivpn(false);
+    setZivpnServerId(udpServers[0]?.id || '');
+    setZivpnPassword('');
+    setZivpnDays('30');
+    setShowZivpnPwd(false);
     setModalOpen(true);
   };
 
   const openEdit = (c: KjvpnClient) => {
     setEditing(c);
     setNom(c.nom);
-    setTelephone(c.telephone);
+    setTelephone(c.telephone || DEFAULT_PHONE_PREFIX);
     setStatut(c.statut);
+    setWithZivpn(false);
     setModalOpen(true);
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!nom.trim()) return;
+    const cleanPhone = normalizeCameroonPhone(telephone);
     if (editing) {
       onUpdate(
         (prev) => ({
           ...prev,
           clients: prev.clients.map((c) =>
-            c.id === editing.id ? { ...c, nom: nom.trim(), telephone: telephone.trim(), statut } : c
+            c.id === editing.id ? { ...c, nom: nom.trim(), telephone: cleanPhone, statut } : c
           ),
         }),
         { op: 'Client modifié', desc: `Mise à jour du compte ${nom.trim()}` }
       );
       onNotify(`Client « ${nom.trim()} » mis à jour.`);
     } else {
+      let zivpnCard: {
+        clientNom: string;
+        host: string;
+        port: string;
+        obfs: string;
+        password: string;
+        expirationIso: string;
+      } | null = null;
+      const days = Math.max(1, Number(zivpnDays) || 30);
+      const expirationIso = daysFromNow(days);
+
+      if (withZivpn && canCreateZivpn) {
+        const chosenPwd = zivpnPassword.trim();
+        if (chosenPwd && chosenPwd.length < 4) {
+          onNotify('Le mot de passe ZiVPN doit contenir au moins 4 caractères.');
+          return;
+        }
+        const srv = udpServers.find((s) => s.id === zivpnServerId) || udpServers[0] || null;
+        const host = srv?.domaine || 'kjvpn.kjfbtech.xyz';
+        const port = srv
+          ? srv.udpPortRange
+            ? `${srv.port} (plage ${srv.udpPortRange})`
+            : String(srv.port)
+          : '5667 (plage 6000-19999)';
+        const obfs = srv?.udpObfs || 'zivpn';
+        zivpnCard = {
+          clientNom: nom.trim(),
+          host,
+          port,
+          obfs,
+          password: chosenPwd || generateZivpnPassword(8),
+          expirationIso,
+        };
+      }
+
       const created: KjvpnClient = {
         id: uid('cli'),
         nom: nom.trim(),
-        telephone: telephone.trim(),
+        telephone: cleanPhone,
         statut,
         resellerId: role === 'reseller' ? state.activeResellerId : null,
         createdAt: new Date().toISOString(),
       };
+
       onUpdate(
-        (prev) => ({ ...prev, clients: [created, ...prev.clients] }),
-        { op: 'Client créé', desc: `Nouveau client ajouté : ${created.nom}` }
+        (prev) => {
+          const nextSubs = zivpnCard
+            ? [
+                {
+                  id: uid('sub'),
+                  clientId: created.id,
+                  planId: null,
+                  planNom: `UDP ZiVPN · ${days} j`,
+                  serviceNom: 'UDP ZiVPN',
+                  protocole: 'udp' as const,
+                  illimite: true,
+                  quotaInitialGo: 0,
+                  quotaRestantGo: 0,
+                  expiration: expirationIso,
+                  statut: 'actif' as const,
+                  resellerId: created.resellerId,
+                },
+                ...prev.subscriptions,
+              ]
+            : prev.subscriptions;
+
+          // Jamais de mot de passe ZiVPN en clair dans KjvpnState / localStorage
+          const nextDevices = zivpnCard
+            ? [
+                {
+                  id: uid('dev'),
+                  clientId: created.id,
+                  nom: `ZiVPN ${created.nom}`,
+                  identifiant: `ZIV-${Date.now().toString(36).toUpperCase()}`,
+                  statut: 'autorise' as const,
+                  createdAt: new Date().toISOString(),
+                  zivpnHost: zivpnCard.host,
+                  zivpnPort: zivpnCard.port,
+                  zivpnObfs: zivpnCard.obfs,
+                  hasZivpnPassword: true,
+                },
+                ...prev.devices,
+              ]
+            : prev.devices;
+
+          return {
+            ...prev,
+            clients: [created, ...prev.clients],
+            subscriptions: nextSubs,
+            devices: nextDevices,
+          };
+        },
+        {
+          op: zivpnCard ? 'Client + Profil ZiVPN créés' : 'Client créé',
+          desc: zivpnCard
+            ? `Nouveau client ajouté avec accès UDP ZiVPN (${days} j) : ${created.nom}`
+            : `Nouveau client ajouté : ${created.nom}`,
+        }
       );
-      onNotify(`Client « ${created.nom} » créé.`);
+
+      if (zivpnCard) {
+        setCreatedZivpnCard(zivpnCard);
+        onNotify(`Client « ${created.nom} » et fiche UDP ZiVPN générés.`);
+      } else {
+        onNotify(`Client « ${created.nom} » créé.`);
+      }
     }
     setModalOpen(false);
   };
@@ -234,12 +365,12 @@ export function KjvpnClientsView({ state, role, onUpdate, onNotify }: SharedView
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#CBD5E1]">Téléphone</label>
+            <label className="text-xs font-medium text-[#CBD5E1]">Téléphone (Cameroun)</label>
             <input
               value={telephone}
               onChange={(e) => setTelephone(e.target.value)}
-              placeholder="+223 70 00 00 00"
-              className={inputCls}
+              placeholder="237 6XX XX XX XX"
+              className={`${inputCls} font-mono`}
             />
           </div>
           <div className="space-y-1.5">
@@ -253,15 +384,220 @@ export function KjvpnClientsView({ state, role, onUpdate, onNotify }: SharedView
               <option value="suspendu">Suspendu</option>
             </select>
           </div>
+
+          {!editing && canCreateZivpn && (
+            <div className="p-3.5 rounded-xl bg-[#0D1219] border border-[#1E293B] space-y-3">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={withZivpn}
+                  onChange={(e) => setWithZivpn(e.target.checked)}
+                  className="w-4 h-4 accent-[#10B981] rounded"
+                />
+                <span className="text-xs font-medium text-[#F1F5F9] inline-flex items-center gap-1.5">
+                  <Wifi className="w-3.5 h-3.5 text-[#10B981]" />
+                  Générer un accès UDP ZiVPN pour ce client
+                </span>
+              </label>
+
+              {withZivpn && (
+                <div className="space-y-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[#CBD5E1]">
+                        Serveur UDP ZiVPN
+                      </label>
+                      <select
+                        value={zivpnServerId}
+                        onChange={(e) => setZivpnServerId(e.target.value)}
+                        className={inputCls}
+                      >
+                        {udpServers.length > 0 ? (
+                          udpServers.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.nom} ({s.domaine})
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">kjvpn.kjfbtech.xyz</option>
+                        )}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-[#CBD5E1]">
+                        Durée (jours)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={zivpnDays}
+                        onChange={(e) => setZivpnDays(e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-[#CBD5E1]">
+                      Mot de passe ZiVPN du client (optionnel)
+                    </label>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showZivpnPwd ? 'text' : 'password'}
+                          value={zivpnPassword}
+                          onChange={(e) => setZivpnPassword(e.target.value)}
+                          placeholder="Vide = généré automatiquement"
+                          className={`${inputCls} pr-9 font-mono text-xs`}
+                          autoComplete="new-password"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowZivpnPwd((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#CBD5E1]"
+                          aria-label="Afficher ou masquer le mot de passe"
+                        >
+                          {showZivpnPwd ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setZivpnPassword(generateZivpnPassword(8));
+                          setShowZivpnPwd(true);
+                        }}
+                        className={btnGhost}
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        Générer
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+                    Une fiche prête à envoyer sur WhatsApp s’affichera après validation. Le mot de
+                    passe n’est jamais gardé en clair dans le navigateur.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setModalOpen(false)} className={btnGhost}>
               Annuler
             </button>
             <button type="submit" className={btnPrimary}>
-              {editing ? 'Enregistrer' : 'Créer le client'}
+              {editing
+                ? 'Enregistrer'
+                : withZivpn && canCreateZivpn
+                ? 'Créer et générer ZiVPN'
+                : 'Créer le client'}
             </button>
           </div>
         </form>
+      </KjvpnModal>
+
+      <KjvpnModal
+        open={Boolean(createdZivpnCard)}
+        title="Fiche UDP ZiVPN générée"
+        onClose={() => setCreatedZivpnCard(null)}
+      >
+        {createdZivpnCard && (
+          <div className="space-y-4">
+            <p className="text-xs text-[#94A3B8] leading-relaxed">
+              Copiez ces informations pour les envoyer au client. Il les saisira directement dans
+              l’application <strong className="text-[#CBD5E1]">ZiVPN</strong>.
+            </p>
+            <div className="p-4 rounded-xl bg-[#0D1219] border border-[#10B981]/35 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#94A3B8]">Client</span>
+                <span className="font-medium text-[#F1F5F9]">{createdZivpnCard.clientNom}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#94A3B8]">Serveur (IP/Domaine)</span>
+                <span className="font-mono text-[#F1F5F9] break-all text-right">
+                  {createdZivpnCard.host}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#94A3B8]">Port / Plage UDP</span>
+                <span className="font-mono text-[#CBD5E1] text-right">{createdZivpnCard.port}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#94A3B8]">Obfuscation</span>
+                <span className="font-mono text-[#CBD5E1]">{createdZivpnCard.obfs}</span>
+              </div>
+              <div className="flex justify-between gap-2 pt-1 border-t border-[#1E293B]">
+                <span className="text-[#94A3B8]">Mot de passe</span>
+                <span className="font-mono text-sm font-bold text-[#10B981]">
+                  {createdZivpnCard.password}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#94A3B8]">Valide jusqu’au</span>
+                <span className="font-mono text-[#CBD5E1]">
+                  {formatDateFr(createdZivpnCard.expirationIso)}
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#94A3B8] leading-relaxed">
+              Le fichier <span className="font-mono text-[#CBD5E1]">.txt</span> téléchargé est{' '}
+              <strong>ouvert et lisible</strong> (serveur + mot de passe visibles). L’app ZiVPN
+              utilise un format <span className="font-mono">.ziv</span> chiffré propriétaire : on ne
+              génère donc pas de faux <span className="font-mono">.ziv</span> qui échouerait à
+              l’import.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <a
+                href={ZIVPN_OFFICIAL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={btnGhost}
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Site ZiVPN
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadZivpnPlainFile(createdZivpnCard);
+                  onNotify('Fiche ZiVPN (.txt) téléchargée.');
+                }}
+                className={btnGhost}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Télécharger (.txt)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const txt = formatZivpnShareText(createdZivpnCard);
+                  try {
+                    await navigator.clipboard.writeText(txt);
+                    onNotify('Fiche ZiVPN copiée pour WhatsApp.');
+                  } catch {
+                    onNotify('Copie impossible — sélectionnez le texte manuellement.');
+                  }
+                }}
+                className={btnPrimary}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                Copier pour WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreatedZivpnCard(null)}
+                className={btnGhost}
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
       </KjvpnModal>
 
       <KjvpnConfirmModal
@@ -290,7 +626,27 @@ export function KjvpnClientsView({ state, role, onUpdate, onNotify }: SharedView
 
 /* =========================== PLANS (FORFAITS) =========================== */
 
-export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
+const MAX_DELEGATED_PLANS = 10;
+
+function filterPlansForRole(
+  plans: KjvpnPlan[],
+  role: KjvpnRole,
+  state: KjvpnState
+): KjvpnPlan[] {
+  if (role === 'admin') {
+    return plans.filter((p) => !p.ownerRole || p.ownerRole === 'admin');
+  }
+  if (role === 'subadmin') {
+    return plans.filter(
+      (p) => p.ownerRole === 'subadmin' && p.ownerId === state.activeSubAdminId
+    );
+  }
+  return plans.filter(
+    (p) => p.ownerRole === 'reseller' && p.ownerId === state.activeResellerId
+  );
+}
+
+export function KjvpnPlansView({ state, role, onUpdate, onNotify }: SharedViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<KjvpnPlan | null>(null);
   const [confirmDel, setConfirmDel] = useState<KjvpnPlan | null>(null);
@@ -300,7 +656,24 @@ export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
   const [dureeJours, setDureeJours] = useState('30');
   const [prixFcfa, setPrixFcfa] = useState('3500');
 
+  const scopedPlans = useMemo(
+    () => filterPlansForRole(state.plans, role, state),
+    [state.plans, role, state]
+  );
+  const isLimitedRole = role === 'subadmin' || role === 'reseller';
+  const limitReached = isLimitedRole && scopedPlans.length >= MAX_DELEGATED_PLANS;
+  const ownerId =
+    role === 'subadmin'
+      ? state.activeSubAdminId
+      : role === 'reseller'
+        ? state.activeResellerId
+        : null;
+
   const openCreate = () => {
+    if (limitReached) {
+      onNotify(`Limite atteinte : vous ne pouvez pas dépasser ${MAX_DELEGATED_PLANS} forfaits.`);
+      return;
+    }
     setEditing(null);
     setNom('');
     setVolumeGo('30');
@@ -339,12 +712,18 @@ export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
       );
       onNotify(`Forfait « ${nom.trim()} » mis à jour.`);
     } else {
+      if (limitReached) {
+        onNotify(`Limite de ${MAX_DELEGATED_PLANS} forfaits atteinte.`);
+        return;
+      }
       const created: KjvpnPlan = {
         id: uid('plan'),
         nom: nom.trim(),
         volumeGo: vol,
         dureeJours: dur,
         prixFcfa: prix,
+        ownerRole: role,
+        ownerId,
       };
       onUpdate(
         (prev) => ({ ...prev, plans: [...prev.plans, created] }),
@@ -357,13 +736,34 @@ export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-[#94A3B8]">
-          {state.plans.length} forfait(s) disponibles pour l’attribution et les vouchers.
-        </p>
-        <button type="button" onClick={openCreate} className={btnPrimary}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-sm text-[#94A3B8]">
+            {isLimitedRole ? (
+              <>
+                <span className="font-mono tabular-nums text-[#F1F5F9] font-semibold">
+                  {scopedPlans.length} / {MAX_DELEGATED_PLANS}
+                </span>{' '}
+                forfaits créés — utilisables ensuite dans <strong className="text-[#CBD5E1]">Abonnements</strong>.
+              </>
+            ) : (
+              `${scopedPlans.length} forfait(s) disponibles pour l’attribution et les vouchers.`
+            )}
+          </p>
+          {limitReached && (
+            <p className="text-xs text-[#FCD34D]">
+              Limite de {MAX_DELEGATED_PLANS} forfaits atteinte : supprimez-en un pour en ajouter un nouveau.
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          disabled={limitReached}
+          className={`${btnPrimary} disabled:opacity-50 disabled:cursor-not-allowed`}
+        >
           <Plus className="w-3.5 h-3.5" />
-          Nouveau forfait
+          {limitReached ? `Limite atteinte (${MAX_DELEGATED_PLANS}/${MAX_DELEGATED_PLANS})` : 'Nouveau forfait'}
         </button>
       </div>
 
@@ -380,7 +780,7 @@ export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E293B] text-sm">
-              {state.plans.map((p) => (
+              {scopedPlans.map((p) => (
                 <tr key={p.id} className="hover:bg-[#171F2B] transition-colors">
                   <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">{p.nom}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
@@ -406,6 +806,15 @@ export function KjvpnPlansView({ state, onUpdate, onNotify }: SharedViewProps) {
                   </td>
                 </tr>
               ))}
+              {scopedPlans.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-10 px-5 text-center text-sm text-[#64748B]">
+                    {isLimitedRole
+                      ? `Vous n’avez encore créé aucun forfait (jusqu’à ${MAX_DELEGATED_PLANS} forfaits personnalisés). Cliquez sur « Nouveau forfait ».`
+                      : 'Aucun forfait disponible.'}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -526,25 +935,53 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
     [state.clients, state.activeResellerId, role]
   );
 
+  const scopedPlans = useMemo(
+    () => filterPlansForRole(state.plans, role, state),
+    [state.plans, role, state]
+  );
+
   const handleAssign = (e: FormEvent) => {
     e.preventDefault();
     const client = state.clients.find((c) => c.id === clientId);
-    const plan = state.plans.find((p) => p.id === planId);
+    const plan = scopedPlans.find((p) => p.id === planId);
     if (!client || !plan) return;
+
+    const chargeReseller =
+      role === 'reseller'
+        ? state.resellers.find((r) => r.id === state.activeResellerId) || null
+        : role === 'subadmin' && client.resellerId
+          ? state.resellers.find((r) => r.id === client.resellerId) || null
+          : null;
+    if (chargeReseller) {
+      const available = Math.max(0, chargeReseller.quotaTotalGo - chargeReseller.quotaUtiliseGo);
+      if (plan.volumeGo > available) {
+        onNotify(
+          `Quota insuffisant pour ${chargeReseller.nom} (disponible : ${formatGo(available)}, requis : ${formatGo(plan.volumeGo)}).`
+        );
+        return;
+      }
+    }
 
     onUpdate(
       (prev) => {
         const existing = prev.subscriptions.find((s) => s.clientId === client.id);
+        const nextResellers = prev.resellers.map((r) =>
+          chargeReseller && r.id === chargeReseller.id
+            ? { ...r, quotaUtiliseGo: Math.round((r.quotaUtiliseGo + plan.volumeGo) * 1000) / 1000 }
+            : r
+        );
         if (existing) {
           const baseExp = Math.max(Date.now(), new Date(existing.expiration).getTime());
           return {
             ...prev,
+            resellers: nextResellers,
             subscriptions: prev.subscriptions.map((s) =>
               s.id === existing.id
                 ? {
                     ...s,
                     planId: plan.id,
                     planNom: plan.nom,
+                    illimite: false,
                     quotaInitialGo: s.quotaInitialGo + plan.volumeGo,
                     quotaRestantGo: Math.round((s.quotaRestantGo + plan.volumeGo) * 1000) / 1000,
                     expiration: new Date(baseExp + plan.dureeJours * 86400000).toISOString(),
@@ -563,9 +1000,9 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
           quotaRestantGo: plan.volumeGo,
           expiration: daysFromNow(plan.dureeJours),
           statut: 'actif',
-          resellerId: client.resellerId || null,
+          resellerId: client.resellerId || (role === 'reseller' ? state.activeResellerId : null),
         };
-        return { ...prev, subscriptions: [sub, ...prev.subscriptions] };
+        return { ...prev, resellers: nextResellers, subscriptions: [sub, ...prev.subscriptions] };
       },
       {
         op: 'Forfait attribué',
@@ -655,16 +1092,14 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
         <p className="text-sm text-[#94A3B8]">
           Cumul automatique des Go et des jours lors d’une recharge.
         </p>
-        {role === 'admin' && (
-          <button
-            type="button"
-            onClick={() => setAssignOpen(true)}
-            className={btnPrimary}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Attribuer / Recharger
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setAssignOpen(true)}
+          className={btnPrimary}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Attribuer / Recharger
+        </button>
       </div>
 
       <section className="rounded-2xl bg-[#121821] border border-[#1E293B] overflow-hidden">
@@ -787,25 +1222,36 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[#CBD5E1]">Forfait</label>
-            <select
-              required
-              value={planId}
-              onChange={(e) => setPlanId(e.target.value)}
-              className={inputCls}
-            >
-              <option value="">Sélectionner un forfait…</option>
-              {state.plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nom} — {formatGo(p.volumeGo)} · {p.dureeJours} j · {formatFcfa(p.prixFcfa)}
-                </option>
-              ))}
-            </select>
+            {scopedPlans.length === 0 ? (
+              <div className="p-3 rounded-lg bg-[#0D1219] border border-[#D97706]/35 text-xs text-[#FCD34D]">
+                Aucun forfait créé pour votre espace. Ajoutez d’abord vos forfaits dans{' '}
+                <strong>{role === 'reseller' ? 'Mes forfaits' : 'Forfaits'}</strong> (jusqu’à {MAX_DELEGATED_PLANS}).
+              </div>
+            ) : (
+              <select
+                required
+                value={planId}
+                onChange={(e) => setPlanId(e.target.value)}
+                className={inputCls}
+              >
+                <option value="">Sélectionner un forfait…</option>
+                {scopedPlans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nom} — {formatGo(p.volumeGo)} · {p.dureeJours} j · {formatFcfa(p.prixFcfa)}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAssignOpen(false)} className={btnGhost}>
               Annuler
             </button>
-            <button type="submit" className={btnPrimary}>
+            <button
+              type="submit"
+              disabled={scopedPlans.length === 0}
+              className={`${btnPrimary} disabled:opacity-50 disabled:cursor-not-allowed`}
+            >
               Valider l’attribution
             </button>
           </div>
@@ -970,6 +1416,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
 
 export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedViewProps) {
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'autorise' | 'bloque'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState<KjvpnDevice | null>(null);
   const [clientId, setClientId] = useState('');
@@ -984,20 +1431,40 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
     [state.clients, state.activeResellerId, role]
   );
 
-  const devices = useMemo(() => {
+  const scopedDevices = useMemo(() => {
     const allowedIds = new Set(scopedClients.map((c) => c.id));
+    return role === 'reseller'
+      ? state.devices.filter((d) => allowedIds.has(d.clientId))
+      : state.devices;
+  }, [state.devices, scopedClients, role]);
+
+  const stats = useMemo(() => {
+    const total = scopedDevices.length;
+    const autorises = scopedDevices.filter((d) => d.statut === 'autorise').length;
+    const bloques = total - autorises;
+    const zivpnCount = scopedDevices.filter((d) => d.hasZivpnPassword || d.identifiant.startsWith('ZIV-')).length;
+    const relayCount = scopedDevices.filter((d) => d.sourceMode === 'relay' || d.identifiant.startsWith('REL-')).length;
+    return { total, autorises, bloques, zivpnCount, relayCount };
+  }, [scopedDevices]);
+
+  const devices = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.devices.filter((d) => {
-      if (role === 'reseller' && !allowedIds.has(d.clientId)) return false;
+    return scopedDevices.filter((d) => {
+      if (statusFilter !== 'all' && d.statut !== statusFilter) return false;
       if (!q) return true;
-      const owner = state.clients.find((c) => c.id === d.clientId)?.nom || '';
+      const owner = state.clients.find((c) => c.id === d.clientId);
+      const resellerName = owner?.resellerId
+        ? state.resellers.find((r) => r.id === owner.resellerId)?.nom || ''
+        : '';
       return (
         d.nom.toLowerCase().includes(q) ||
         d.identifiant.toLowerCase().includes(q) ||
-        owner.toLowerCase().includes(q)
+        (d.jetonActivation || '').toLowerCase().includes(q) ||
+        (owner?.nom || '').toLowerCase().includes(q) ||
+        resellerName.toLowerCase().includes(q)
       );
     });
-  }, [state.devices, state.clients, scopedClients, role, search]);
+  }, [scopedDevices, state.clients, state.resellers, statusFilter, search]);
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
@@ -1023,20 +1490,91 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
 
   return (
     <div className="space-y-5">
+      {role !== 'reseller' && (
+        <div className="rounded-xl bg-[#0D1219] border border-[#1E293B] px-4 py-2.5 text-xs text-[#94A3B8]">
+          {role === 'admin' ? (
+            <>
+              Vue allégée : affiche uniquement les appareils de vos{' '}
+              <span className="text-[#F1F5F9] font-medium">clients et revendeurs directs</span>.
+              Les appareils des sous-admins restent dans leur propre espace.
+            </>
+          ) : (
+            <>
+              Affiche les appareils créés par{' '}
+              <span className="text-[#F1F5F9] font-medium">vos propres revendeurs</span>.
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
+          <div className="text-[11px] font-medium text-[#94A3B8]">Total appareils</div>
+          <div className="text-2xl font-extrabold tabular-nums text-[#F1F5F9]">{stats.total}</div>
+          <div className="text-[11px] text-[#64748B]">
+            {stats.zivpnCount > 0 || stats.relayCount > 0
+              ? `${stats.zivpnCount} ZiVPN · ${stats.relayCount} Relais`
+              : 'Accès enregistrés dans cette vue'}
+          </div>
+        </div>
+        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
+          <div className="text-[11px] font-medium text-[#94A3B8]">Autorisés</div>
+          <div className="text-2xl font-extrabold tabular-nums text-[#10B981]">{stats.autorises}</div>
+          <div className="text-[11px] text-[#64748B]">Peuvent se connecter</div>
+        </div>
+        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
+          <div className="text-[11px] font-medium text-[#94A3B8]">Bloqués</div>
+          <div
+            className={`text-2xl font-extrabold tabular-nums ${
+              stats.bloques > 0 ? 'text-[#DC2626]' : 'text-[#F1F5F9]'
+            }`}
+          >
+            {stats.bloques}
+          </div>
+          <div className="text-[11px] text-[#64748B]">
+            {stats.bloques > 0 ? 'Accès coupé' : 'Aucun appareil bloqué'}
+          </div>
+        </div>
+      </div>
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un appareil, identifiant ou client…"
+            placeholder="Rechercher un appareil, jeton, client ou revendeur…"
             className={`${inputCls} pl-9`}
           />
         </div>
-        <button type="button" onClick={() => setModalOpen(true)} className={btnPrimary}>
-          <Plus className="w-3.5 h-3.5" />
-          Enregistrer un appareil
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#121821] border border-[#1E293B]">
+            {(
+              [
+                { id: 'all', label: 'Tous' },
+                { id: 'autorise', label: 'Autorisés' },
+                { id: 'bloque', label: 'Bloqués' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                  statusFilter === tab.id
+                    ? 'bg-[#1E293B] text-[#F1F5F9]'
+                    : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setModalOpen(true)} className={btnPrimary}>
+            <Plus className="w-3.5 h-3.5" />
+            Enregistrer un appareil
+          </button>
+        </div>
       </div>
 
       <section className="rounded-2xl bg-[#121821] border border-[#1E293B] overflow-hidden">
@@ -1046,8 +1584,9 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
               <tr className="border-b border-[#1E293B] text-xs font-medium text-[#94A3B8]">
                 <th className="py-3 px-5">Appareil</th>
                 <th className="py-3 px-4">Client</th>
-                <th className="py-3 px-4">Identifiant</th>
-                <th className="py-3 px-4">Jeton</th>
+                {role !== 'reseller' && <th className="py-3 px-4">Revendeur</th>}
+                <th className="py-3 px-4">ID téléphone</th>
+                <th className="py-3 px-4">Code d’activation</th>
                 <th className="py-3 px-4">Statut</th>
                 <th className="py-3 px-5 text-right">Actions</th>
               </tr>
@@ -1055,12 +1594,40 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
             <tbody className="divide-y divide-[#1E293B] text-sm">
               {devices.map((d) => {
                 const owner = state.clients.find((c) => c.id === d.clientId);
+                const ownerReseller = owner?.resellerId
+                  ? state.resellers.find((r) => r.id === owner.resellerId)
+                  : null;
+                const isRelay = d.sourceMode === 'relay' || d.identifiant.startsWith('REL-');
+                const isZivpn = Boolean(d.hasZivpnPassword) || d.identifiant.startsWith('ZIV-');
                 return (
                   <tr key={d.id} className="hover:bg-[#171F2B] transition-colors">
                     <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">{d.nom}</td>
                     <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">{owner?.nom || '—'}</td>
+                    {role !== 'reseller' && (
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        {ownerReseller ? (
+                          <span className="text-[#38BDF8] font-medium">{ownerReseller.nom}</span>
+                        ) : (
+                          <span className="text-[#64748B]">
+                            {role === 'admin' ? 'Direct (Super Admin)' : '—'}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="py-3 px-4 font-mono text-xs text-[#94A3B8] whitespace-nowrap">
-                      {d.identifiant}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{d.identifiant}</span>
+                        {isZivpn && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#10B981]/12 border border-[#10B981]/30 text-[10px] font-sans font-medium text-[#34D399]">
+                            ZiVPN
+                          </span>
+                        )}
+                        {isRelay && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#D97706]/15 border border-[#D97706]/35 text-[10px] font-sans font-medium text-[#FCD34D]">
+                            Relais
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-[#CBD5E1] whitespace-nowrap">
                       {d.jetonActivation || '—'}
@@ -1109,6 +1676,16 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
                   </tr>
                 );
               })}
+              {devices.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={role !== 'reseller' ? 7 : 6}
+                    className="py-10 px-5 text-center text-sm text-[#64748B]"
+                  >
+                    Aucun appareil ne correspond à cette vue.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -1143,12 +1720,12 @@ export function KjvpnDevicesView({ state, role, onUpdate, onNotify }: SharedView
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#CBD5E1]">Identifiant unique</label>
+            <label className="text-xs font-medium text-[#CBD5E1]">ID téléphone (app KJVPN)</label>
             <input
               required
               value={identifiant}
               onChange={(e) => setIdentifiant(e.target.value)}
-              placeholder="Ex : AND-A15-48C2"
+              placeholder="Ex : KJVPN-XXXX-XXXX-XXXX (affiché dans l’app)"
               className={inputCls}
             />
           </div>
@@ -1212,12 +1789,20 @@ const PROTOCOL_BADGE: Record<ServerKind, { label: string; cls: string }> = {
 
 const QUICK_PORTS = ['80', '443', '8080'];
 
-export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps) {
+export function KjvpnServersView({
+  state,
+  role,
+  canUseRelay,
+  onUpdate,
+  onNotify,
+}: SharedViewProps & { canUseRelay?: boolean }) {
+  const allowRelay = canUseRelay ?? role === 'admin';
   const [modalOpen, setModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<KjvpnServer | null>(null);
   const [confirmDel, setConfirmDel] = useState<KjvpnServer | null>(null);
   const [filterKind, setFilterKind] = useState<'all' | ServerKind>('all');
   const [activeKind, setActiveKind] = useState<ServerKind>('vless');
+  const [sourceMode, setSourceMode] = useState<'own' | 'relay'>('own');
 
   // Shared fields
   const [nom, setNom] = useState('');
@@ -1237,6 +1822,15 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
   const [proxyTargetHost, setProxyTargetHost] = useState('kjvpn.kjfbtech.xyz');
   const [proxyAllowedPath, setProxyAllowedPath] = useState('/vless');
   const [proxyAllowInsecureTls, setProxyAllowInsecureTls] = useState(true);
+  const [vlessExtraParams, setVlessExtraParams] = useState<Record<string, string>>({});
+  const [vlessParamOrder, setVlessParamOrder] = useState<string[]>([]);
+  // Double profil opérateur (2 adresses + 2 SNI sur un même serveur VLESS)
+  const [primaryOperatorLabel, setPrimaryOperatorLabel] = useState('Opérateur 1');
+  const [secondaryEnabled, setSecondaryEnabled] = useState(false);
+  const [secondaryLabel, setSecondaryLabel] = useState('Opérateur 2');
+  const [secondaryAddress, setSecondaryAddress] = useState('');
+  const [secondarySni, setSecondarySni] = useState('');
+  const [secondaryPort, setSecondaryPort] = useState('');
 
   // UDP (ZiVPN) fields
   const [udpPassword, setUdpPassword] = useState('');
@@ -1253,6 +1847,7 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
 
   const resetModal = () => {
     setEditingServer(null);
+    setSourceMode('own');
     setFormError('');
     setParseError('');
     setVlessMode('direct');
@@ -1265,6 +1860,14 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
     setProxyTargetHost('kjvpn.kjfbtech.xyz');
     setProxyAllowedPath('/vless');
     setProxyAllowInsecureTls(true);
+    setVlessExtraParams({});
+    setVlessParamOrder([]);
+    setPrimaryOperatorLabel('Opérateur 1');
+    setSecondaryEnabled(false);
+    setSecondaryLabel('Opérateur 2');
+    setSecondaryAddress('');
+    setSecondarySni('');
+    setSecondaryPort('');
     setUdpPassword('');
     setUdpPortRange('6000-19999');
     setUdpObfs('zivpn');
@@ -1322,6 +1925,7 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
     const kind = getServerKind(srv);
     setEditingServer(srv);
     setActiveKind(kind);
+    setSourceMode(srv.sourceMode === 'relay' ? 'relay' : 'own');
     setNom(srv.nom);
     setDomaine(srv.domaine);
     setPort(String(srv.port));
@@ -1336,6 +1940,14 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
       setProxyTargetHost(srv.proxyTargetHost || 'kjvpn.kjfbtech.xyz');
       setProxyAllowedPath(srv.proxyAllowedPath || '/vless');
       setProxyAllowInsecureTls(srv.proxyAllowInsecureTls ?? true);
+      setVlessExtraParams(srv.vlessExtraParams ? { ...srv.vlessExtraParams } : {});
+      setVlessParamOrder(srv.vlessParamOrder ? [...srv.vlessParamOrder] : []);
+      setPrimaryOperatorLabel(srv.primaryOperatorLabel || 'Opérateur 1');
+      setSecondaryEnabled(Boolean(srv.secondaryEnabled));
+      setSecondaryLabel(srv.secondaryLabel || 'Opérateur 2');
+      setSecondaryAddress(srv.secondaryAddress || '');
+      setSecondarySni(srv.secondarySni || '');
+      setSecondaryPort(srv.secondaryPort ? String(srv.secondaryPort) : '');
     } else if (kind === 'udp') {
       setUdpPortRange(srv.udpPortRange || '');
       setUdpObfs(srv.udpObfs || 'zivpn');
@@ -1360,18 +1972,35 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
     if (parsed.port) setPort(String(parsed.port));
     if (parsed.protocol) setProtocole(parsed.protocol);
     if (parsed.security) setSecurite(parsed.security);
-    if (parsed.sni) setSni(parsed.sni);
+    setSni(parsed.sni || '');
     setHostHeader(parsed.hostHeader || '');
-    setPath(parsed.path || '/');
+    setPath(parsed.path ?? '');
+    setVlessExtraParams(parsed.extraParams ? { ...parsed.extraParams } : {});
+    setVlessParamOrder(parsed.paramOrder ? [...parsed.paramOrder] : []);
+    if (parsed.extraParams?.allowInsecure !== undefined) {
+      setProxyAllowInsecureTls(
+        parsed.extraParams.allowInsecure === '1' ||
+          parsed.extraParams.allowInsecure.toLowerCase() === 'true'
+      );
+    }
     if (vlessMode === 'ws-proxy' && parsed.host) {
       const scheme = parsed.security === 'none' ? 'ws' : 'wss';
       const p = parsed.port || 443;
-      const cleanPath = parsed.path ? (parsed.path.startsWith('/') ? parsed.path : `/${parsed.path}`) : '/vless';
+      const cleanPath = parsed.path
+        ? parsed.path.startsWith('/')
+          ? parsed.path
+          : `/${parsed.path}`
+        : '/';
       setProxyTargetWs(`${scheme}://${parsed.host}:${p}${cleanPath}`);
       setProxyTargetHost(parsed.hostHeader || parsed.sni || parsed.host);
       setProxyAllowedPath(cleanPath);
     }
-    onNotify('Paramètres VLESS extraits (SNI et Host WS libres).');
+    const extraCount = Object.keys(parsed.extraParams || {}).length;
+    onNotify(
+      extraCount > 0
+        ? `Lien VLESS importé (${extraCount} paramètre(s) supplémentaire(s) conservé(s)).`
+        : 'Paramètres VLESS extraits (SNI et Host WS libres).'
+    );
   };
 
   const handleCreate = (e: FormEvent) => {
@@ -1415,6 +2044,32 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
           : `/${cleanAllowedPath}`;
         const vlessTransport: ServerProtocol =
           protocole === 'ws' || protocole === 'grpc' || protocole === 'tcp' ? protocole : 'ws';
+        const savedExtra =
+          Object.keys(vlessExtraParams).length > 0 ? { ...vlessExtraParams } : undefined;
+        const savedOrder = vlessParamOrder.length > 0 ? [...vlessParamOrder] : undefined;
+        const cleanSecondaryPort = secondaryPort.trim()
+          ? Number(secondaryPort.trim())
+          : undefined;
+        const secondaryFields = secondaryEnabled
+          ? {
+              primaryOperatorLabel: primaryOperatorLabel.trim() || 'Opérateur 1',
+              secondaryEnabled: true,
+              secondaryLabel: secondaryLabel.trim() || 'Opérateur 2',
+              secondaryAddress: secondaryAddress.trim() || cleanHost,
+              secondarySni: secondarySni.trim(),
+              secondaryPort:
+                cleanSecondaryPort && cleanSecondaryPort >= 1 && cleanSecondaryPort <= 65535
+                  ? cleanSecondaryPort
+                  : parsedPort,
+            }
+          : {
+              primaryOperatorLabel: primaryOperatorLabel.trim() || undefined,
+              secondaryEnabled: false,
+              secondaryLabel: undefined,
+              secondaryAddress: undefined,
+              secondarySni: undefined,
+              secondaryPort: undefined,
+            };
         srv = {
           id: keepId,
           nom: cleanName,
@@ -1424,13 +2079,16 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
           vlessMode: 'ws-proxy',
           protocole: vlessTransport,
           securite,
-          sni: sni.trim() || proxyTargetHost.trim() || cleanHost,
-          hostHeader: hostHeader.trim() || proxyTargetHost.trim() || undefined,
+          sni: sni.trim(),
+          hostHeader: hostHeader.trim() || undefined,
           path: path.trim() || normalizedAllowedPath,
           proxyTargetWs: cleanTargetWs,
           proxyTargetHost: proxyTargetHost.trim() || hostHeader.trim() || sni.trim() || cleanHost,
           proxyAllowedPath: normalizedAllowedPath,
           proxyAllowInsecureTls,
+          vlessExtraParams: savedExtra,
+          vlessParamOrder: savedOrder,
+          ...secondaryFields,
           chargePct: keepCharge,
           enLigne: keepOnline,
           expiration: keepExp,
@@ -1444,6 +2102,32 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
           ws: 'VLESS WebSocket',
           grpc: 'VLESS gRPC',
         };
+        const savedExtra =
+          Object.keys(vlessExtraParams).length > 0 ? { ...vlessExtraParams } : undefined;
+        const savedOrder = vlessParamOrder.length > 0 ? [...vlessParamOrder] : undefined;
+        const cleanSecondaryPort = secondaryPort.trim()
+          ? Number(secondaryPort.trim())
+          : undefined;
+        const secondaryFields = secondaryEnabled
+          ? {
+              primaryOperatorLabel: primaryOperatorLabel.trim() || 'Opérateur 1',
+              secondaryEnabled: true,
+              secondaryLabel: secondaryLabel.trim() || 'Opérateur 2',
+              secondaryAddress: secondaryAddress.trim() || cleanHost,
+              secondarySni: secondarySni.trim(),
+              secondaryPort:
+                cleanSecondaryPort && cleanSecondaryPort >= 1 && cleanSecondaryPort <= 65535
+                  ? cleanSecondaryPort
+                  : parsedPort,
+            }
+          : {
+              primaryOperatorLabel: primaryOperatorLabel.trim() || undefined,
+              secondaryEnabled: false,
+              secondaryLabel: undefined,
+              secondaryAddress: undefined,
+              secondarySni: undefined,
+              secondaryPort: undefined,
+            };
         srv = {
           id: keepId,
           nom: cleanName,
@@ -1453,9 +2137,12 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
           vlessMode: 'direct',
           protocole: vlessTransport,
           securite,
-          sni: sni.trim() || cleanHost,
-          hostHeader: vlessTransport === 'ws' ? hostHeader.trim() || undefined : undefined,
-          path: vlessTransport === 'ws' ? path.trim() || '/' : undefined,
+          sni: sni.trim(),
+          hostHeader: hostHeader.trim() || undefined,
+          path: path.trim() || (vlessTransport === 'ws' ? '/' : undefined),
+          vlessExtraParams: savedExtra,
+          vlessParamOrder: savedOrder,
+          ...secondaryFields,
           chargePct: keepCharge,
           enLigne: keepOnline,
           expiration: keepExp,
@@ -1542,6 +2229,8 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
       };
     }
 
+    srv.sourceMode = allowRelay ? sourceMode : 'own';
+
     onUpdate(
       (prev) => ({
         ...prev,
@@ -1551,7 +2240,7 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
       }),
       {
         op: isEdit ? 'Serveur modifié' : 'Serveur ajouté',
-        desc: `${srv.nom} (${srv.domaine} · ${srv.typeLabel})`,
+        desc: `${srv.nom} (${srv.domaine} · ${srv.typeLabel}${srv.sourceMode === 'relay' ? ' · Relais' : ''})`,
       }
     );
     onNotify(
@@ -1563,18 +2252,23 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
     resetModal();
   };
 
+  const visibleServers = useMemo(
+    () => (allowRelay ? state.servers : state.servers.filter((s) => s.sourceMode !== 'relay')),
+    [state.servers, allowRelay]
+  );
+
   const counts = useMemo(() => {
-    const map = { all: state.servers.length, vless: 0, udp: 0, payload: 0, ssh: 0 };
-    for (const s of state.servers) {
+    const map = { all: visibleServers.length, vless: 0, udp: 0, payload: 0, ssh: 0 };
+    for (const s of visibleServers) {
       map[getServerKind(s)] += 1;
     }
     return map;
-  }, [state.servers]);
+  }, [visibleServers]);
 
   const filteredServers = useMemo(() => {
-    if (filterKind === 'all') return state.servers;
-    return state.servers.filter((s) => getServerKind(s) === filterKind);
-  }, [state.servers, filterKind]);
+    if (filterKind === 'all') return visibleServers;
+    return visibleServers.filter((s) => getServerKind(s) === filterKind);
+  }, [visibleServers, filterKind]);
 
   return (
     <div className="space-y-5">
@@ -1642,7 +2336,14 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
                 return (
                   <tr key={srv.id} className="hover:bg-[#171F2B] transition-colors">
                     <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">
-                      {srv.nom}
+                      <div className="inline-flex items-center gap-2">
+                        <span>{srv.nom}</span>
+                        {srv.sourceMode === 'relay' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#D97706]/15 border border-[#D97706]/35 text-[10px] font-medium text-[#FCD34D]">
+                            Relais
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span
@@ -1816,6 +2517,44 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
             ))}
           </div>
 
+          {allowRelay && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[#CBD5E1]">Source du serveur</label>
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0D1219] border border-[#1E293B]">
+                <button
+                  type="button"
+                  onClick={() => setSourceMode('own')}
+                  className={`min-h-[34px] px-2 rounded-lg text-xs font-medium transition-colors ${
+                    sourceMode === 'own'
+                      ? 'bg-[#1E293B] text-[#10B981]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Mon VPS principal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceMode('relay')}
+                  className={`min-h-[34px] px-2 rounded-lg text-xs font-medium transition-colors ${
+                    sourceMode === 'relay'
+                      ? 'bg-[#D97706]/20 text-[#FCD34D]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  Relais / Externe
+                </button>
+              </div>
+              <p className="text-[11px] text-[#94A3B8]">
+                Aucune restriction de domaine ou d’IP : vous pouvez saisir l’adresse IP ou le nom de domaine d’un autre VPS fonctionnel.
+              </p>
+              {sourceMode === 'relay' && (
+                <p className="text-[11px] text-[#FCD34D]">
+                  Rappel : quota compté dans le panel, coupure technique à gérer sur le serveur relais.
+                </p>
+              )}
+            </div>
+          )}
+
           {activeKind === 'vless' && (
             <div className="space-y-3 pb-4 border-b border-[#1E293B]">
               <div className="space-y-1.5">
@@ -1925,7 +2664,13 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
 
             {activeKind === 'payload' && (
               <p className="text-[11px] text-[#64748B] -mt-2">
-                Laissez vide pour utiliser automatiquement votre VPS (<span className="font-mono text-[#94A3B8]">{defaultVpsHost}</span>) : le trafic doit toujours rejoindre votre serveur pour passer et être compté.
+                {sourceMode === 'relay' ? (
+                  'Indiquez l’IP ou le domaine du serveur relais fonctionnel qui recevra ce payload.'
+                ) : (
+                  <>
+                    Laissez vide pour utiliser automatiquement votre VPS (<span className="font-mono text-[#94A3B8]">{defaultVpsHost}</span>) ou renseignez un autre VPS.
+                  </>
+                )}
               </p>
             )}
 
@@ -2063,6 +2808,92 @@ export function KjvpnServersView({ state, onUpdate, onNotify }: SharedViewProps)
                     </div>
                   </div>
                 )}
+
+                {/* Optional 2nd operator profile (same Host, 2 addresses + 2 SNIs) */}
+                <div className="rounded-xl bg-[#0B0F14] border border-[#38BDF8]/30 p-3.5 space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-[#CBD5E1]">
+                      Nom opérateur ligne 1{' '}
+                      <span className="text-[#64748B] font-normal">(optionnel, ex : MTN)</span>
+                    </label>
+                    <input
+                      value={primaryOperatorLabel}
+                      onChange={(e) => setPrimaryOperatorLabel(e.target.value)}
+                      placeholder="Opérateur 1"
+                      className={inputCls}
+                    />
+                  </div>
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(secondaryEnabled)}
+                      onChange={(e) => setSecondaryEnabled(e.target.checked)}
+                      className="accent-[#10B981] w-4 h-4"
+                    />
+                    <span className="text-xs font-semibold text-[#38BDF8]">
+                      Activer une 2ᵉ ligne opérateur (générer 2 liens VLESS + 2 JSON par client)
+                    </span>
+                  </label>
+
+                  {secondaryEnabled && (
+                    <div className="space-y-3 pt-1 border-t border-[#1E293B]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-[#CBD5E1]">
+                            Nom opérateur ligne 2
+                          </label>
+                          <input
+                            value={secondaryLabel}
+                            onChange={(e) => setSecondaryLabel(e.target.value)}
+                            placeholder="Ex : Orange"
+                            className={inputCls}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-[#CBD5E1]">
+                            Port ligne 2 <span className="text-[#64748B] font-normal">(défaut : {port || '443'})</span>
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={65535}
+                            value={secondaryPort}
+                            onChange={(e) => setSecondaryPort(e.target.value)}
+                            placeholder={port || '443'}
+                            className={inputCls}
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-[#CBD5E1]">
+                            Adresse ligne 2
+                          </label>
+                          <input
+                            value={secondaryAddress}
+                            onChange={(e) => setSecondaryAddress(e.target.value)}
+                            placeholder="adresse-operateur2.com"
+                            className={`${inputCls} font-mono`}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-[#CBD5E1]">
+                            SNI ligne 2
+                          </label>
+                          <input
+                            value={secondarySni}
+                            onChange={(e) => setSecondarySni(e.target.value)}
+                            placeholder="sni-operateur2.com"
+                            className={`${inputCls} font-mono`}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-[#64748B]">
+                        Les sous-admins et revendeurs ne verront ni les adresses ni les SNI : ils modifieront uniquement le Host partagé, et les 2 liens seront générés automatiquement.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </>
             )}
 

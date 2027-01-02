@@ -6,6 +6,7 @@ import {
   CreditCard,
   Globe,
   HelpCircle,
+  KeyRound,
   LayoutDashboard,
   Layers,
   LogOut,
@@ -47,6 +48,7 @@ import { AndroidAppPreview, type KjvpnPreviewMeta } from './AndroidAppPreview';
 import { KjvpnLoginScreen } from './KjvpnLoginScreen';
 import {
   fetchLiveKjvpnSnapshot,
+  isLiveKjvpnDomain,
   kjvpnAuthMe,
   kjvpnLogout,
   type KjvpnAuthUser,
@@ -74,6 +76,8 @@ import {
   KjvpnSettingsView,
 } from '../views/kjvpn/KjvpnResellerViews';
 import { KjvpnSubAdminsView } from '../views/kjvpn/KjvpnSubAdminsView';
+import { KjvpnVlessAccountsView } from '../views/kjvpn/KjvpnVlessAccountsView';
+import { KjvpnAnimatedBackdrop } from './KjvpnAnimatedBackdrop';
 
 interface KjvpnPanelProps {
   onOpenVeltro: () => void;
@@ -92,9 +96,11 @@ interface KjvpnPanelProps {
 const ADMIN_NAV: { id: KjvpnAdminPage; label: string; icon: typeof Shield }[] = [
   { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
   { id: 'servers', label: 'Serveurs', icon: Server },
+  { id: 'vlessAccounts', label: 'Comptes VLESS', icon: KeyRound },
   { id: 'subadmins', label: 'Sous-Admins', icon: UserCog },
   { id: 'resellers', label: 'Revendeurs', icon: UserCheck },
   { id: 'clients', label: 'Clients', icon: Users },
+  { id: 'distribute', label: 'Distribuer des Go', icon: Send },
   { id: 'vouchers', label: 'Vouchers', icon: Ticket },
   { id: 'plans', label: 'Forfaits', icon: Package },
   { id: 'subscriptions', label: 'Abonnements', icon: CreditCard },
@@ -110,12 +116,13 @@ const ADMIN_NAV: { id: KjvpnAdminPage; label: string; icon: typeof Shield }[] = 
 const RESELLER_NAV: { id: KjvpnResellerPage; label: string; icon: typeof Shield }[] = [
   { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
   { id: 'clients', label: 'Mes clients', icon: Users },
+  { id: 'plans', label: 'Mes forfaits', icon: Package },
   { id: 'protocols', label: 'Protocoles', icon: Globe },
   { id: 'distribute', label: 'Distribuer des Go', icon: Send },
+  { id: 'vlessAccounts', label: 'Comptes VLESS', icon: KeyRound },
   { id: 'subscriptions', label: 'Mes abonnements', icon: CreditCard },
   { id: 'devices', label: 'Appareils', icon: Smartphone },
   { id: 'services', label: 'Services VPN', icon: Shield },
-  { id: 'appPreview', label: 'Aperçu App Android', icon: Smartphone },
   { id: 'alerts', label: 'Alertes', icon: Bell },
   { id: 'history', label: 'Historique', icon: Clock },
   { id: 'support', label: 'Support', icon: HelpCircle },
@@ -139,12 +146,16 @@ export function KjvpnPanel({
   const [authChecking, setAuthChecking] = useState(true);
   const [syncingLive, setSyncingLive] = useState(false);
   const [previewSubAdmin, setPreviewSubAdmin] = useState(false);
+  const [previewRole, setPreviewRole] = useState<KjvpnRole>('admin');
+  const isPreviewSession = Boolean(authUser?.isPreview) && !isLiveKjvpnDomain();
   const role: KjvpnRole =
     !authUser
       ? 'reseller'
-      : authUser.role === 'admin' && previewSubAdmin
-        ? 'subadmin'
-        : authUser.role;
+      : isPreviewSession
+        ? previewRole
+        : authUser.role === 'admin' && previewSubAdmin
+          ? 'subadmin'
+          : authUser.role;
   const [adminPage, setAdminPage] = useState<KjvpnAdminPage>('dashboard');
   const [resellerPage, setResellerPage] = useState<KjvpnResellerPage>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -176,6 +187,10 @@ export function KjvpnPanel({
   };
 
   useEffect(() => {
+    if (!isLiveKjvpnDomain()) {
+      setAuthChecking(false);
+      return;
+    }
     let active = true;
     kjvpnAuthMe().then((user) => {
       if (!active) return;
@@ -188,21 +203,24 @@ export function KjvpnPanel({
   }, []);
 
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser || authUser.isPreview) return;
     void syncFromVps(false);
-  }, [authUser?.id]);
+  }, [authUser?.id, authUser?.isPreview]);
 
   useEffect(() => {
     saveKjvpnState(state);
   }, [state]);
 
   const handleLogout = async () => {
-    await kjvpnLogout();
+    if (!authUser?.isPreview) {
+      await kjvpnLogout();
+    }
     setAuthUser(null);
     setPreviewSubAdmin(false);
+    setPreviewRole('admin');
     setAdminPage('dashboard');
     setResellerPage('dashboard');
-    onNotify('Déconnecté.');
+    onNotify(authUser?.isPreview ? 'Mode aperçu fermé.' : 'Déconnecté.');
   };
 
   const activeReseller = useMemo(
@@ -230,20 +248,24 @@ export function KjvpnPanel({
         case 'dashboard':
         case 'support':
         case 'history':
-        case 'appPreview':
           return true;
         case 'subadmins':
+        case 'appPreview':
           return false;
         case 'servers':
           return p.servers;
+        case 'vlessAccounts':
+          return Boolean(p.vlessAccounts);
         case 'resellers':
           return p.resellers;
         case 'clients':
           return p.clients;
+        case 'distribute':
+          return p.clients || p.subscriptions;
         case 'vouchers':
           return p.vouchers;
         case 'plans':
-          return p.plans;
+          return true;
         case 'subscriptions':
           return p.subscriptions;
         case 'devices':
@@ -261,27 +283,72 @@ export function KjvpnPanel({
   }, [role, activeSubAdmin]);
 
   const effectiveAdminState = useMemo((): KjvpnState => {
-    if (role !== 'subadmin' || !activeSubAdmin) return state;
-    const ownedResellers = state.resellers.filter((r) => r.subAdminId === activeSubAdmin.id);
-    const ownedResellerIds = new Set(ownedResellers.map((r) => r.id));
-    const ownedClients = state.clients.filter(
-      (c) => c.resellerId && ownedResellerIds.has(c.resellerId)
-    );
-    const ownedClientIds = new Set(ownedClients.map((c) => c.id));
-    return {
-      ...state,
-      resellers: ownedResellers,
-      clients: ownedClients,
-      subscriptions: state.subscriptions.filter((s) => ownedClientIds.has(s.clientId)),
-      devices: state.devices.filter((d) => ownedClientIds.has(d.clientId)),
-    };
+    // Sous-Admin : voit uniquement ses propres revendeurs, leurs clients, leurs appareils et leurs tickets
+    if (role === 'subadmin' && activeSubAdmin) {
+      const ownedResellers = state.resellers.filter((r) => r.subAdminId === activeSubAdmin.id);
+      const ownedResellerIds = new Set(ownedResellers.map((r) => r.id));
+      const ownedClients = state.clients.filter(
+        (c) => c.resellerId && ownedResellerIds.has(c.resellerId)
+      );
+      const ownedClientIds = new Set(ownedClients.map((c) => c.id));
+      const ownedTickets = state.tickets.filter((t) => {
+        if (t.subAdminId) return t.subAdminId === activeSubAdmin.id;
+        return ownedResellerIds.has(t.resellerId);
+      });
+      return {
+        ...state,
+        resellers: ownedResellers,
+        clients: ownedClients,
+        subscriptions: state.subscriptions.filter((s) => ownedClientIds.has(s.clientId)),
+        devices: state.devices.filter((d) => ownedClientIds.has(d.clientId)),
+        tickets: ownedTickets,
+      };
+    }
+
+    // Super Admin : vue désaturée (uniquement ses revendeurs directs, clients directs, appareils directs et tickets directs ou transférés)
+    if (role === 'admin') {
+      const directResellers = state.resellers.filter((r) => !r.subAdminId);
+      const directResellerIds = new Set(directResellers.map((r) => r.id));
+      const subAdminResellerIds = new Set(
+        state.resellers.filter((r) => Boolean(r.subAdminId)).map((r) => r.id)
+      );
+      const directClients = state.clients.filter(
+        (c) => !c.resellerId || directResellerIds.has(c.resellerId)
+      );
+      const directClientIds = new Set(directClients.map((c) => c.id));
+      const adminTickets = state.tickets.filter((t) => {
+        if (t.escalatedToAdmin) return true;
+        if (t.subAdminId) return false;
+        return !subAdminResellerIds.has(t.resellerId);
+      });
+      return {
+        ...state,
+        resellers: directResellers,
+        clients: directClients,
+        subscriptions: state.subscriptions.filter((s) => directClientIds.has(s.clientId)),
+        devices: state.devices.filter((d) => directClientIds.has(d.clientId)),
+        tickets: adminTickets,
+      };
+    }
+
+    return state;
   }, [role, activeSubAdmin, state]);
+
+  const visibleResellerNav = useMemo(() => {
+    return RESELLER_NAV.filter((item) => {
+      if (item.id === 'vlessAccounts') return Boolean(activeReseller?.allowVlessAccounts);
+      return true;
+    });
+  }, [activeReseller]);
 
   useEffect(() => {
     if (role === 'subadmin' && !visibleAdminNav.some((i) => i.id === adminPage)) {
       setAdminPage('dashboard');
     }
-  }, [role, visibleAdminNav, adminPage]);
+    if (role === 'reseller' && !visibleResellerNav.some((i) => i.id === resellerPage)) {
+      setResellerPage('dashboard');
+    }
+  }, [role, visibleAdminNav, visibleResellerNav, adminPage, resellerPage]);
 
   const panelTokens = useMemo(
     () =>
@@ -522,7 +589,7 @@ export function KjvpnPanel({
   const currentTitle =
     isAdminLike
       ? visibleAdminNav.find((i) => i.id === adminPage)?.label || 'Tableau de bord'
-      : RESELLER_NAV.find((i) => i.id === resellerPage)?.label || 'Tableau de bord';
+      : visibleResellerNav.find((i) => i.id === resellerPage)?.label || 'Tableau de bord';
 
   const canCreateVoucher =
     role === 'admin' || (role === 'subadmin' && Boolean(activeSubAdmin?.permissions.vouchers));
@@ -622,7 +689,7 @@ export function KjvpnPanel({
                 </button>
               );
             })
-          : RESELLER_NAV.map((item) => {
+          : visibleResellerNav.map((item) => {
               const Icon = item.icon;
               const active = resellerPage === item.id;
               return (
@@ -655,6 +722,38 @@ export function KjvpnPanel({
 
       {/* Compact footer shortcut to Veltro VLESS tools */}
       <div className="p-3 border-t border-[#1E293B] space-y-2 shrink-0">
+        {isPreviewSession && (
+          <div className="px-2 py-2 rounded-lg bg-[#0B0F14] border border-[#D97706]/35 space-y-1.5">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#FCD34D] px-1">
+              Mode aperçu (test)
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                { id: 'admin', label: 'Admin' },
+                { id: 'subadmin', label: 'Sous-A' },
+                { id: 'reseller', label: 'Rev.' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setPreviewRole(opt.id);
+                    setPreviewSubAdmin(false);
+                    setAdminPage('dashboard');
+                    setResellerPage('dashboard');
+                  }}
+                  className={`py-1 rounded text-[10px] font-medium transition-colors ${
+                    previewRole === opt.id
+                      ? 'bg-[#10B981]/20 text-[#10B981]'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {role === 'subadmin' && activeSubAdmin && (
           <div className="px-2.5 py-2 rounded-lg bg-[#0B0F14] border border-[#38BDF8]/30">
             <div className="text-[11px] text-[#38BDF8] font-medium">
@@ -669,21 +768,23 @@ export function KjvpnPanel({
             <div className="text-xs font-medium text-[#E2E8F0] truncate">{activeReseller.nom}</div>
           </div>
         )}
-        <button
-          type="button"
-          onClick={onOpenVeltro}
-          className="w-full min-h-[38px] px-3 rounded-lg border border-[#1E293B] hover:border-[#334155] text-xs font-medium text-[#CBD5E1] hover:text-[#F1F5F9] flex items-center gap-2 whitespace-nowrap transition-colors"
-        >
-          <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span>Client VLESS (Veltro)</span>
-        </button>
+        {role === 'admin' && !previewSubAdmin && (
+          <button
+            type="button"
+            onClick={onOpenVeltro}
+            className="w-full min-h-[38px] px-3 rounded-lg border border-[#1E293B] hover:border-[#334155] text-xs font-medium text-[#CBD5E1] hover:text-[#F1F5F9] flex items-center gap-2 whitespace-nowrap transition-colors"
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Client VLESS (Veltro)</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={handleLogout}
           className="w-full min-h-[38px] px-3 rounded-lg border border-[#1E293B] hover:border-[#EF4444]/40 text-xs font-medium text-[#FCA5A5] hover:bg-[#2B1215]/60 flex items-center gap-2 whitespace-nowrap transition-colors"
         >
           <LogOut className="w-3.5 h-3.5 shrink-0" />
-          <span>Déconnexion</span>
+          <span>{isPreviewSession ? 'Quitter l’aperçu' : 'Déconnexion'}</span>
         </button>
       </div>
     </div>
@@ -712,9 +813,11 @@ export function KjvpnPanel({
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0F14] text-[#F1F5F9] flex">
+    <div className="kjvpn-panel-shell relative min-h-screen text-[#F1F5F9] flex">
+      <KjvpnAnimatedBackdrop variant="panel" fixed />
+
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block lg:w-[248px] lg:shrink-0 border-r border-[#1E293B] bg-[#0D1219] fixed inset-y-0 left-0 z-30">
+      <aside className="hidden lg:block lg:w-[248px] lg:shrink-0 border-r border-[#223442]/80 bg-[#0B151D]/82 backdrop-blur-md fixed inset-y-0 left-0 z-30">
         {renderSidebarNav()}
       </aside>
 
@@ -725,7 +828,7 @@ export function KjvpnPanel({
           onClick={() => setMobileMenuOpen(false)}
         >
           <aside
-            className="w-[260px] h-full bg-[#0D1219] border-r border-[#1E293B]"
+            className="w-[260px] h-full bg-[#0B151D]/92 backdrop-blur-md border-r border-[#223442]/80"
             onClick={(e) => e.stopPropagation()}
           >
             {renderSidebarNav()}
@@ -734,9 +837,9 @@ export function KjvpnPanel({
       )}
 
       {/* Main Content Column */}
-      <div className="flex-1 lg:pl-[248px] flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 lg:pl-[248px] flex flex-col min-w-0">
         {/* Top Bar (strictly 1 row, matching proposal 01) */}
-        <header className="sticky top-0 z-20 h-16 bg-[#0B0F14]/90 backdrop-blur-md border-b border-[#1E293B] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
+        <header className="sticky top-0 z-20 h-16 bg-[#0B151D]/74 backdrop-blur-md border-b border-[#223442]/80 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -758,16 +861,18 @@ export function KjvpnPanel({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={syncingLive}
-              onClick={() => void syncFromVps(true)}
-              aria-label="Actualiser depuis le VPS"
-              className="min-h-[38px] px-3 rounded-lg border border-[#1E293B] hover:border-[#334155] text-xs font-medium text-[#CBD5E1] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingLive ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{syncingLive ? 'Sync…' : 'Actualiser'}</span>
-            </button>
+            {!isPreviewSession && (
+              <button
+                type="button"
+                disabled={syncingLive}
+                onClick={() => void syncFromVps(true)}
+                aria-label="Actualiser depuis le VPS"
+                className="min-h-[38px] px-3 rounded-lg border border-[#1E293B] hover:border-[#334155] text-xs font-medium text-[#CBD5E1] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingLive ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">{syncingLive ? 'Sync…' : 'Actualiser'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={primaryCta}
@@ -791,19 +896,49 @@ export function KjvpnPanel({
                 />
               )}
               {adminPage === 'clients' && (
-                <KjvpnClientsView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnClientsView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
+              )}
+              {adminPage === 'distribute' && (
+                <KjvpnDistributeView
+                  key={`${role}-${state.activeSubAdminId}`}
+                  state={effectiveAdminState}
+                  role={role}
+                  onUpdate={updateState}
+                  onNotify={onNotify}
+                />
               )}
               {adminPage === 'plans' && (
-                <KjvpnPlansView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnPlansView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
               )}
               {adminPage === 'subscriptions' && (
-                <KjvpnSubscriptionsView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnSubscriptionsView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
               )}
               {adminPage === 'devices' && (
-                <KjvpnDevicesView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnDevicesView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
               )}
               {adminPage === 'servers' && (
-                <KjvpnServersView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnServersView
+                  state={effectiveAdminState}
+                  role={role}
+                  canUseRelay={role === 'admin' || Boolean(activeSubAdmin?.permissions.relayServers)}
+                  onUpdate={updateState}
+                  onNotify={onNotify}
+                />
+              )}
+              {adminPage === 'vlessAccounts' && (
+                <KjvpnVlessAccountsView
+                  key={`${role}-${state.activeSubAdminId}`}
+                  state={effectiveAdminState}
+                  role={role}
+                  canUseRelay={role === 'admin' || Boolean(activeSubAdmin?.permissions.relayServers)}
+                  onOpenServers={
+                    role === 'admin' || Boolean(activeSubAdmin?.permissions.servers)
+                      ? () => setAdminPage('servers')
+                      : undefined
+                  }
+                  onUpdate={updateState}
+                  onNotify={onNotify}
+                />
               )}
               {adminPage === 'subadmins' && role === 'admin' && (
                 <KjvpnSubAdminsView
@@ -818,7 +953,7 @@ export function KjvpnPanel({
                 />
               )}
               {adminPage === 'resellers' && (
-                <KjvpnResellersView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnResellersView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
               )}
               {adminPage === 'vouchers' && (
                 <KjvpnVouchersView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
@@ -829,7 +964,7 @@ export function KjvpnPanel({
               {adminPage === 'services' && (
                 <KjvpnServicesView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
               )}
-              {adminPage === 'appPreview' && (
+              {adminPage === 'appPreview' && role === 'admin' && (
                 <AndroidAppPreview
                   profiles={effectiveProfiles}
                   activeProfile={effectiveActiveProfile}
@@ -855,9 +990,9 @@ export function KjvpnPanel({
                 />
               )}
               {adminPage === 'support' && (
-                <KjvpnSupportView state={effectiveAdminState} role="admin" onUpdate={updateState} onNotify={onNotify} />
+                <KjvpnSupportView state={effectiveAdminState} role={role} onUpdate={updateState} onNotify={onNotify} />
               )}
-              {adminPage === 'history' && <KjvpnHistoryView state={effectiveAdminState} role="admin" />}
+              {adminPage === 'history' && <KjvpnHistoryView state={effectiveAdminState} role={role} />}
               {adminPage === 'settings' && (
                 <KjvpnSettingsView
                   state={effectiveAdminState}
@@ -884,11 +1019,24 @@ export function KjvpnPanel({
               {resellerPage === 'clients' && (
                 <KjvpnClientsView state={state} role="reseller" onUpdate={updateState} onNotify={onNotify} />
               )}
+              {resellerPage === 'plans' && (
+                <KjvpnPlansView state={state} role="reseller" onUpdate={updateState} onNotify={onNotify} />
+              )}
               {resellerPage === 'protocols' && (
                 <KjvpnResellerProtocolsView state={state} />
               )}
               {resellerPage === 'distribute' && (
                 <KjvpnDistributeView state={state} role="reseller" onUpdate={updateState} onNotify={onNotify} />
+              )}
+              {resellerPage === 'vlessAccounts' && Boolean(activeReseller?.allowVlessAccounts) && (
+                <KjvpnVlessAccountsView
+                  key={`reseller-${state.activeResellerId}`}
+                  state={state}
+                  role="reseller"
+                  canUseRelay={Boolean(activeReseller?.allowRelayServers)}
+                  onUpdate={updateState}
+                  onNotify={onNotify}
+                />
               )}
               {resellerPage === 'subscriptions' && (
                 <KjvpnSubscriptionsView state={state} role="reseller" onUpdate={updateState} onNotify={onNotify} />
@@ -936,7 +1084,7 @@ export function KjvpnPanel({
         {role === 'reseller' && (
           <nav
             aria-label="Navigation rapide revendeur"
-            className="lg:hidden fixed inset-x-0 bottom-0 z-20 bg-[#0D1219]/95 backdrop-blur-md border-t border-[#1E293B] grid grid-cols-3 px-2 py-1.5"
+            className="lg:hidden fixed inset-x-0 bottom-0 z-20 bg-[#0B151D]/88 backdrop-blur-md border-t border-[#223442]/80 grid grid-cols-3 px-2 py-1.5"
           >
             {(
               [

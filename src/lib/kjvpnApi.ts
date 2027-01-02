@@ -6,6 +6,13 @@ export interface KjvpnAuthUser {
   nom: string;
   role: KjvpnRole;
   rawRole: string;
+  isPreview?: boolean;
+}
+
+export function isLiveKjvpnDomain(): boolean {
+  if (typeof window === 'undefined') return true;
+  const host = window.location.hostname.toLowerCase();
+  return host === 'kjvpn.kjfbtech.xyz' || host.endsWith('.kjfbtech.xyz');
 }
 
 export function getKjvpnApiBase(): string {

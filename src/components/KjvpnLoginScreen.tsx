@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import kjvpnGlobeIcon from '../assets/images/kjvpn_icon_globe_1798549342280.jpg';
-import { getKjvpnApiBase, kjvpnLogin, type KjvpnAuthUser } from '../lib/kjvpnApi';
+import { getKjvpnApiBase, isLiveKjvpnDomain, kjvpnLogin, type KjvpnAuthUser } from '../lib/kjvpnApi';
 
 interface KjvpnLoginScreenProps {
   onAuthenticated: (user: KjvpnAuthUser) => void;
@@ -13,6 +13,7 @@ export function KjvpnLoginScreen({ onAuthenticated }: KjvpnLoginScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isLiveDomain = isLiveKjvpnDomain();
 
   const apiHost = (() => {
     try {
@@ -123,6 +124,31 @@ export function KjvpnLoginScreen({ onAuthenticated }: KjvpnLoginScreenProps) {
           >
             {loading ? 'Connexion en cours…' : 'Se connecter'}
           </button>
+
+          {!isLiveDomain && (
+            <div className="pt-2 space-y-2 border-t border-[#1E293B]">
+              <button
+                type="button"
+                onClick={() =>
+                  onAuthenticated({
+                    id: 'preview-admin',
+                    email: 'admin@kjfbtech.xyz',
+                    nom: 'Aperçu KJVPN',
+                    role: 'admin',
+                    rawRole: 'super_admin',
+                    isPreview: true,
+                  })
+                }
+                className="w-full h-10 rounded-lg border border-[#334155] hover:border-[#10B981]/60 bg-[#0D1219] text-[#E2E8F0] hover:text-[#10B981] font-medium text-xs transition-colors"
+              >
+                Ouvrir en mode aperçu (test)
+              </button>
+              <p className="text-[11px] text-[#94A3B8] text-center leading-relaxed">
+                Depuis AI Studio, les cookies du VPS sont bloqués par le navigateur. Utilisez
+                l’aperçu pour tester vos modifications avant la mise en ligne.
+              </p>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-[#1E293B] flex items-center justify-center gap-1.5 text-[11px] text-[#64748B]">
             <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" />

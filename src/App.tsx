@@ -39,6 +39,7 @@ import { AndroidStudioView, type DeployTab } from './views/AndroidStudioView';
 import { PanelMockupsView } from './views/PanelMockupsView';
 import { SettingsView } from './views/SettingsView';
 import { KjvpnPanel } from './components/KjvpnPanel';
+import { KjvpnClientPortalView } from './views/kjvpn/KjvpnClientPortalView';
 import { QrCodeModal } from './components/QrCodeModal';
 import { ProfileFormModal } from './components/ProfileFormModal';
 import { ImportModal, fetchAndParseSubscription } from './components/ImportModal';
@@ -74,6 +75,13 @@ const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: type
 
 export default function App() {
   const initialState = useMemo(() => loadStoredState(), []);
+  const suiviCode = useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('suivi')?.trim() || '';
+    } catch {
+      return '';
+    }
+  }, []);
 
   const [workspaceMode, setWorkspaceMode] = useState<'kjvpn' | 'veltro'>('kjvpn');
   const [section, setSection] = useState<NavSection>('tunnel');
@@ -389,6 +397,10 @@ export default function App() {
   };
 
   const currentNavItem = NAV_ITEMS.find((i) => i.id === section) || NAV_ITEMS[0];
+
+  if (suiviCode) {
+    return <KjvpnClientPortalView portalCode={suiviCode} />;
+  }
 
   if (workspaceMode === 'kjvpn') {
     return (
