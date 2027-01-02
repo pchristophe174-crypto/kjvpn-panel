@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   Copy,
@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import type { KjvpnVlessAccount } from '../../types/kjvpn';
 import {
+  formatDataSmart,
   formatGo,
+  formatSpeedKbps,
   loadKjvpnState,
   verifyPortalPassword,
 } from '../../lib/kjvpnData';
@@ -116,7 +118,16 @@ export function KjvpnClientPortalView({
           statut?: 'actif' | 'suspendu';
           portalCode?: string;
           portalLogin?: string;
-          lines?: { id: string; label: string; usedGo?: number }[];
+          online?: boolean;
+          lastSeenAt?: string | null;
+          speedKbps?: number;
+          lines?: {
+            id: string;
+            label: string;
+            usedGo?: number;
+            online?: boolean;
+            speedKbps?: number;
+          }[];
         };
         whatsappUrl?: string;
         erreur?: string;
@@ -143,6 +154,9 @@ export function KjvpnClientPortalView({
           uuidMasked: '',
           quotaGo: Number(c.quotaGo) || 0,
           quotaUsedGo: Number(c.quotaUsedGo) || 0,
+          online: Boolean(c.online),
+          lastSeenAt: c.lastSeenAt || null,
+          speedKbps: Number(c.speedKbps) || 0,
           expiration: c.expiration || '',
           statut: c.statut === 'suspendu' ? 'suspendu' : 'actif',
           ownerRole: 'admin',
@@ -157,6 +171,8 @@ export function KjvpnClientPortalView({
                 sni: '',
                 uuidMasked: '',
                 usedGo: Number(l.usedGo) || 0,
+                online: Boolean(l.online),
+                speedKbps: Number(l.speedKbps) || 0,
               }))
             : undefined,
           createdAt: '',
@@ -172,6 +188,16 @@ export function KjvpnClientPortalView({
     },
     [portalCode]
   );
+
+  useEffect(() => {
+    if (!unlocked || !isRemoteMode || !sessionCreds) return;
+    const timer = window.setInterval(() => {
+      void fetchRemotePortal(sessionCreds.login, sessionCreds.password).then((res) => {
+        if (res.ok) setLastUpdated(new Date());
+      });
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [unlocked, isRemoteMode, sessionCreds, fetchRemotePortal]);
 
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
@@ -255,8 +281,8 @@ export function KjvpnClientPortalView({
       ? accountLines.reduce((sum, l) => sum + (Number(l.usedGo) || 0), 0)
       : Number(account?.quotaUsedGo) || 0;
   const quotaTotal = Math.max(0, Number(account?.quotaGo) || 0);
-  const quotaUsed = Math.min(quotaTotal, Math.max(0, Math.round(rawUsedFromLines * 100) / 100));
-  const quotaRemaining = Math.max(0, Math.round((quotaTotal - quotaUsed) * 100) / 100);
+  const quotaUsed = Math.min(quotaTotal, Math.max(0, rawUsedFromLines));
+  const quotaRemaining = Math.max(0, quotaTotal - quotaUsed);
   const remainingPct =
     quotaTotal > 0 ? Math.min(100, Math.max(0, (quotaRemaining / quotaTotal) * 100)) : 0;
 
@@ -486,8 +512,8 @@ export function KjvpnClientPortalView({
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#0D1219] border border-[#1E293B] p-3.5 space-y-1">
                   <div className="text-xs text-[#94A3B8]">Utilisés</div>
-                  <div className="text-lg font-extrabold text-[#F1F5F9] tabular-nums">
-                    {formatGo(quotaUsed)}
+                  <div className="text-lg font-extrabold text-[#10B981] tabular-nums">
+                    {formatDataSmart(quotaUsed)}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#0D1219] border border-[#1E293B] p-3.5 space-y-1">
@@ -497,6 +523,21 @@ export function KjvpnClientPortalView({
                   </div>
                 </div>
               </div>
+              {account.statut === 'actif' && !isExpired && (
+                <div className="rounded-2xl bg-[#0D1219] border border-[#1E293B] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-2 font-medium text-[#CBD5E1]">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        account.online ? 'bg-[#10B981] animate-pulse' : 'bg-[#64748B]'
+                      }`}
+                    />
+                    {account.online ? 'Connecté en ligne' : 'Hors ligne'}
+                  </span>
+                  <span className="font-mono font-bold text-[#38BDF8]">
+                    {account.online ? formatSpeedKbps(account.speedKbps) : '—'}
+                  </span>
+                </div>
+              )}
             </section>
 
             {/* 1b. Per-line Usage Breakdown (ONLY safe labels + Go, zero server/SNI info) */}
@@ -522,14 +563,19 @@ export function KjvpnClientPortalView({
                         className="rounded-2xl bg-[#0D1219] border border-[#1E293B] p-3 space-y-2"
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#F1F5F9] truncate">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#F1F5F9] truncate">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                line.online ? 'bg-[#10B981] animate-pulse' : 'bg-[#475569]'
+                              }`}
+                            />
                             Ligne {idx + 1} · {line.label}
                           </span>
                           <span
                             className="font-mono font-bold tabular-nums shrink-0"
                             style={{ color: barColor }}
                           >
-                            {formatGo(used)} utilisés
+                            {formatDataSmart(used)} utilisés
                           </span>
                         </div>
                         <div className="w-full h-1.5 rounded-full bg-[#1E293B] overflow-hidden">

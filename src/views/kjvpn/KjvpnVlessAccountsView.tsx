@@ -1,10 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
   AlertTriangle,
   Check,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
@@ -35,8 +36,10 @@ import {
   daysFromNow,
   downloadJsonFile,
   downloadPlainTextFile,
+  formatDataSmart,
   formatDateFr,
   formatGo,
+  formatSpeedKbps,
   formatVlessAccountShareText,
   generateAccountPassword,
   generatePortalCode,
@@ -47,6 +50,7 @@ import {
   uid,
 } from '../../lib/kjvpnData';
 import {
+  fetchLiveVlessAccounts,
   isLiveKjvpnDomain,
   syncCreateVlessAccount,
   syncDeleteVlessAccount,
@@ -275,9 +279,9 @@ function getEffectiveLines(acc: KjvpnVlessAccount): KjvpnVlessLine[] {
 
 function getTotalUsedGo(acc: KjvpnVlessAccount): number {
   if (Array.isArray(acc.lines) && acc.lines.length > 0) {
-    return Math.round(acc.lines.reduce((sum, l) => sum + (Number(l.usedGo) || 0), 0) * 100) / 100;
+    return acc.lines.reduce((sum, l) => sum + (Number(l.usedGo) || 0), 0);
   }
-  return Math.round((Number(acc.quotaUsedGo) || 0) * 100) / 100;
+  return Number(acc.quotaUsedGo) || 0;
 }
 
 export function KjvpnVlessAccountsView({
@@ -342,6 +346,48 @@ export function KjvpnVlessAccountsView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<KjvpnVlessAccount | null>(null);
   const [portalPreviewAccount, setPortalPreviewAccount] = useState<KjvpnVlessAccount | null>(null);
+  const [refreshingStats, setRefreshingStats] = useState(false);
+
+  const refreshLiveStats = useCallback(
+    async (notify = false) => {
+      if (!isLiveKjvpnDomain()) {
+        if (notify) onNotify('Données en direct actives uniquement sur le panel en ligne.');
+        return;
+      }
+      setRefreshingStats(true);
+      const liveRows = await fetchLiveVlessAccounts();
+      setRefreshingStats(false);
+      if (liveRows) {
+        onUpdate((prev) => ({
+          ...prev,
+          vlessAccounts: liveRows.map((remote) => {
+            const existing = (prev.vlessAccounts || []).find((a) => a.id === remote.id);
+            if (!existing) return remote;
+            return {
+              ...existing,
+              ...remote,
+              serverId: remote.serverId ?? existing.serverId,
+              serverNom: remote.serverNom || existing.serverNom,
+              portalSalt: existing.portalSalt,
+              portalHash: existing.portalHash,
+            };
+          }),
+        }));
+        if (notify) onNotify('Statuts en ligne et consommations actualisés.');
+      } else if (notify) {
+        onNotify('Impossible de récupérer les statistiques Xray pour le moment.');
+      }
+    },
+    [onNotify, onUpdate]
+  );
+
+  useEffect(() => {
+    if (!isLiveKjvpnDomain()) return;
+    const timer = window.setInterval(() => {
+      void refreshLiveStats(false);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [refreshLiveStats]);
 
   // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -1332,8 +1378,14 @@ export function KjvpnVlessAccountsView({
     const total = scopedAccounts.length;
     const actifs = scopedAccounts.filter((a) => a.statut === 'actif').length;
     const suspendus = total - actifs;
+    const enLigne = scopedAccounts.filter((a) => Boolean(a.online)).length;
+    const speedTotalKbps = scopedAccounts.reduce(
+      (sum, a) => sum + (a.online ? Number(a.speedKbps) || 0 : 0),
+      0
+    );
+    const usedTotalGo = scopedAccounts.reduce((sum, a) => sum + getTotalUsedGo(a), 0);
     const volumeGo = scopedAccounts.reduce((acc, a) => acc + (a.quotaGo || 0), 0);
-    return { total, actifs, suspendus, volumeGo };
+    return { total, actifs, suspendus, enLigne, speedTotalKbps, usedTotalGo, volumeGo };
   }, [scopedAccounts]);
 
   return (
@@ -1345,46 +1397,67 @@ export function KjvpnVlessAccountsView({
           <p className="text-xs text-[#94A3B8] mt-0.5">
             {isSuperAdmin ? (
               <>
-                Générez et modifiez vos comptes VLESS liés à <span className="text-[#CBD5E1]">Serveurs</span> (lien, script JSON, quota, Host/SNI et suivi client).
+                Générez, suivez en direct les utilisateurs <span className="text-[#10B981]">en ligne</span> et partagez le lien de suivi client.
               </>
             ) : (
               <>
-                Générez et modifiez les comptes VLESS de vos clients (ajustez le <span className="text-[#CBD5E1]">Host</span>, le quota, la durée et le mot de passe de suivi).
+                Générez et suivez en direct les comptes VLESS de vos clients (consommation, statut en ligne et lien de suivi).
               </>
             )}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={availableServers.length === 0}
-          onClick={() => openCreateForServer()}
-          className={btnPrimary}
-        >
-          <Plus className="w-4 h-4" />
-          Générer un compte VLESS
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {isLiveKjvpnDomain() && (
+            <button
+              type="button"
+              onClick={() => void refreshLiveStats(true)}
+              className={btnGhost}
+              title="Actualiser les utilisateurs en ligne et la consommation"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[#10B981] ${refreshingStats ? 'animate-spin' : ''}`} />
+              Actualiser
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={availableServers.length === 0}
+            onClick={() => openCreateForServer()}
+            className={btnPrimary}
+          >
+            <Plus className="w-4 h-4" />
+            Générer un compte VLESS
+          </button>
+        </div>
       </div>
 
-      {/* KPI Strip (server count hidden from Sub-Admin & Reseller) */}
-      <div className={`grid grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
-        {isSuperAdmin && (
-          <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
-            <div className="text-[11px] font-medium text-[#94A3B8]">Serveurs VLESS liés</div>
-            <div className="text-2xl font-extrabold tabular-nums text-[#38BDF8]">
-              {availableServers.length}
-            </div>
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
+          <div className="text-[11px] font-medium text-[#94A3B8]">En ligne maintenant</div>
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-extrabold tabular-nums text-[#10B981]">
+              {stats.enLigne}
+            </span>
+            <span className="text-[11px] text-[#64748B]">/ {stats.actifs} actif(s)</span>
           </div>
-        )}
+          {stats.speedTotalKbps > 0 && (
+            <div className="text-[11px] font-mono text-[#38BDF8]">
+              {formatSpeedKbps(stats.speedTotalKbps)}
+            </div>
+          )}
+        </div>
         <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">Comptes créés</div>
           <div className="text-2xl font-extrabold tabular-nums text-[#F1F5F9]">{stats.total}</div>
-        </div>
-        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
-          <div className="text-[11px] font-medium text-[#94A3B8]">Actifs</div>
-          <div className="text-2xl font-extrabold tabular-nums text-[#10B981]">{stats.actifs}</div>
           {stats.suspendus > 0 && (
             <div className="text-[11px] text-[#FCD34D]">{stats.suspendus} suspendu(s)</div>
           )}
+        </div>
+        <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
+          <div className="text-[11px] font-medium text-[#94A3B8]">Données consommées</div>
+          <div className="text-2xl font-extrabold tabular-nums text-[#38BDF8]">
+            {formatDataSmart(stats.usedTotalGo)}
+          </div>
         </div>
         <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">
@@ -1609,9 +1682,14 @@ export function KjvpnVlessAccountsView({
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="font-mono text-[#CBD5E1]">{formatGo(acc.quotaGo)}</div>
-                      {totalUsed > 0 && (
-                        <div className="text-[10px] font-mono text-[#10B981]">
-                          {formatGo(totalUsed)} utilisés
+                      <div className="text-[10px] font-mono text-[#10B981]">
+                        {formatDataSmart(totalUsed)} utilisés
+                      </div>
+                      {accLines.length > 1 && (
+                        <div className="text-[10px] font-mono text-[#64748B]">
+                          {accLines
+                            .map((l, idx) => `L${idx + 1}: ${formatDataSmart(Number(l.usedGo) || 0)}`)
+                            .join(' · ')}
                         </div>
                       )}
                       <div
@@ -1623,21 +1701,39 @@ export function KjvpnVlessAccountsView({
                       </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${
-                          acc.statut === 'actif' && !isExpired
-                            ? 'bg-[#10B981]/15 text-[#10B981]'
-                            : acc.statut === 'suspendu'
-                              ? 'bg-[#D97706]/15 text-[#FCD34D]'
-                              : 'bg-[#DC2626]/15 text-[#FCA5A5]'
-                        }`}
-                      >
-                        {acc.statut === 'suspendu'
-                          ? 'Suspendu'
-                          : isExpired
-                            ? 'Expiré'
-                            : 'Actif'}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${
+                            acc.statut === 'actif' && !isExpired
+                              ? 'bg-[#10B981]/15 text-[#10B981]'
+                              : acc.statut === 'suspendu'
+                                ? 'bg-[#D97706]/15 text-[#FCD34D]'
+                                : 'bg-[#DC2626]/15 text-[#FCA5A5]'
+                          }`}
+                        >
+                          {acc.statut === 'suspendu'
+                            ? 'Suspendu'
+                            : isExpired
+                              ? 'Expiré'
+                              : 'Actif'}
+                        </span>
+                        {acc.statut === 'actif' && !isExpired && (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-medium ${
+                              acc.online ? 'text-[#10B981]' : 'text-[#64748B]'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                acc.online ? 'bg-[#10B981] animate-pulse' : 'bg-[#475569]'
+                              }`}
+                            />
+                            {acc.online
+                              ? `En ligne${acc.speedKbps ? ` · ${formatSpeedKbps(acc.speedKbps)}` : ''}`
+                              : 'Hors ligne'}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
@@ -1665,15 +1761,44 @@ export function KjvpnVlessAccountsView({
                           </button>
                         )}
                         {acc.portalCode && (
-                          <button
-                            type="button"
-                            onClick={() => setPortalPreviewAccount(acc)}
-                            className={btnGhost}
-                            title="Aperçu de la page de suivi client"
-                          >
-                            <Activity className="w-3.5 h-3.5 text-[#38BDF8]" />
-                            Suivi
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(
+                                  buildClientPortalUrl(acc.portalCode || ''),
+                                  `suivi_${acc.id}`,
+                                  'Lien de suivi client copié !'
+                                )
+                              }
+                              className={btnGhost}
+                              title="Copier le vrai lien public à envoyer au client"
+                            >
+                              {copiedKey === `suivi_${acc.id}` ? (
+                                <Check className="w-3.5 h-3.5 text-[#10B981]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5 text-[#38BDF8]" />
+                              )}
+                              Lien suivi
+                            </button>
+                            <a
+                              href={buildClientPortalUrl(acc.portalCode)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={btnGhost}
+                              title="Ouvrir le vrai portail client dans un nouvel onglet"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5 text-[#38BDF8]" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setPortalPreviewAccount(acc)}
+                              className={btnGhost}
+                              title="Aperçu intégré de la page de suivi"
+                            >
+                              <Activity className="w-3.5 h-3.5 text-[#94A3B8]" />
+                            </button>
+                          </>
                         )}
                         <button
                           type="button"
@@ -1727,7 +1852,7 @@ export function KjvpnVlessAccountsView({
       <div className="rounded-xl bg-[#D97706]/10 border border-[#D97706]/30 px-4 py-3 flex items-start gap-2.5 text-xs text-[#FCD34D]">
         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          Par sécurité, les liens complets, scripts JSON et mots de passe clients ne sont pas stockés en clair dans le navigateur (seule une empreinte hachée est conservée pour tester la page de suivi). L’activation réelle côté VPS sera reliée lors du déploiement final.
+          Par sécurité, les liens complets, scripts JSON et mots de passe clients ne sont pas stockés en clair dans le navigateur. La consommation réelle (Ko / Mo / Go) et le statut en ligne sont actualisés automatiquement depuis Xray toutes les 15 secondes.
         </p>
       </div>
 

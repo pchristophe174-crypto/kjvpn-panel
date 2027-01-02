@@ -68,6 +68,26 @@ function attachWsRelay(server: http.Server): void {
     ...wsOptions,
   });
 
+  const devHmrWss = !IS_PROD
+    ? new WebSocketServer({
+        noServer: true,
+        handleProtocols: (protocols) => (protocols.has('vite-hmr') ? 'vite-hmr' : false),
+      })
+    : null;
+
+  if (devHmrWss) {
+    devHmrWss.on('connection', (ws: WebSocket) => {
+      try {
+        ws.send(JSON.stringify({ type: 'connected' }));
+      } catch {
+        // ignore send errors
+      }
+      ws.on('error', () => {
+        // ignore dev-only socket errors
+      });
+    });
+  }
+
   wss.on('connection', (clientWs: WebSocket) => {
     const upstreamUrl = `${TARGET_WS_URL}${ALLOWED_PATH}`;
     const targetWs = new WebSocket(upstreamUrl, wsOptions);
@@ -131,15 +151,23 @@ function attachWsRelay(server: http.Server): void {
 
   server.on('upgrade', (req, socket, head) => {
     const reqPath = normalizePath(req.url || '/');
-    if (reqPath !== ALLOWED_PATH) {
-      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-      socket.destroy();
+    if (reqPath === ALLOWED_PATH) {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
       return;
     }
 
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
-    });
+    const wsProto = String(req.headers['sec-websocket-protocol'] || '');
+    if (devHmrWss && wsProto.includes('vite-hmr')) {
+      devHmrWss.handleUpgrade(req, socket, head, (ws) => {
+        devHmrWss.emit('connection', ws, req);
+      });
+      return;
+    }
+
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
   });
 }
 
@@ -169,7 +197,7 @@ async function start(): Promise<void> {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

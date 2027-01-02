@@ -250,6 +250,9 @@ export interface KjvpnVlessLine {
   sni: string;
   uuidMasked: string;
   usedGo?: number;
+  online?: boolean;
+  lastSeenAt?: string | null;
+  speedKbps?: number;
 }
 
 export interface KjvpnVlessAccount {
@@ -274,6 +277,9 @@ export interface KjvpnVlessAccount {
   lines?: KjvpnVlessLine[];
   quotaGo: number;
   quotaUsedGo?: number;
+  online?: boolean;
+  lastSeenAt?: string | null;
+  speedKbps?: number;
   expiration: string;
   statut: 'actif' | 'suspendu';
   ownerRole: KjvpnRole;

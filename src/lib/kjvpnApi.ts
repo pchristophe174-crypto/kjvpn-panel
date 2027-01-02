@@ -209,45 +209,7 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
   if (vlessRes.ok) {
     loadedCount++;
     const rows = extractRows(vlessRes.data, ['comptes', 'vlessAccounts', 'rows']);
-    patch.vlessAccounts = rows.map((r) => {
-      const linesRaw = Array.isArray(r.lines) ? (r.lines as Record<string, unknown>[]) : [];
-      const lines = linesRaw.map((l, idx) => ({
-        id: String(l.id ?? `${String(r.id ?? 'vla')}_l${idx + 1}`),
-        label: String(l.label ?? `Opérateur ${idx + 1}`),
-        serverAdresse: String(l.serverAdresse ?? ''),
-        port: Number(l.port ?? 443),
-        sni: String(l.sni ?? ''),
-        uuidMasked: String(l.uuidMasked ?? '••••-••••'),
-        usedGo: Number(l.usedGo ?? 0),
-      }));
-      const firstLine = lines[0];
-      return {
-        id: String(r.id ?? ''),
-        nom: String(r.nom ?? 'Compte VLESS'),
-        clientId: null,
-        clientNom: String(r.clientNom ?? 'Client libre'),
-        serverId: r.serverId ? String(r.serverId) : null,
-        serverNom: String(r.serverNom ?? ''),
-        serverAdresse: firstLine?.serverAdresse ?? '',
-        port: firstLine?.port ?? 443,
-        transport: asProtocol(r.transport) === 'grpc' ? 'grpc' : asProtocol(r.transport) === 'tcp' ? 'tcp' : 'ws',
-        security: asSecurity(r.security),
-        path: r.path ? String(r.path) : undefined,
-        host: String(r.host ?? ''),
-        sni: firstLine?.sni ?? '',
-        uuidMasked: firstLine?.uuidMasked ?? '••••-••••',
-        lines: lines.length > 0 ? lines : undefined,
-        quotaGo: Number(r.quotaGo ?? 0),
-        quotaUsedGo: Number(r.quotaUsedGo ?? 0),
-        expiration: String(r.expiration ?? ''),
-        statut: String(r.statut ?? 'actif').toLowerCase() === 'suspendu' ? 'suspendu' : 'actif',
-        ownerRole: 'admin',
-        portalCode: String(r.portalCode ?? ''),
-        portalLogin: String(r.portalLogin ?? ''),
-        hasPortalPassword: true,
-        createdAt: String(r.createdAt ?? ''),
-      };
-    });
+    patch.vlessAccounts = mapVlessAccountRows(rows);
   }
 
   if (clientsRes.ok) {
@@ -546,6 +508,73 @@ export async function syncDeleteServer(
   }
   return { ok: true };
 }
+
+function mapVlessAccountRows(
+  rows: Record<string, unknown>[]
+): import('../types/kjvpn').KjvpnVlessAccount[] {
+  return rows.map((r) => {
+    const linesRaw = Array.isArray(r.lines) ? (r.lines as Record<string, unknown>[]) : [];
+    const lines = linesRaw.map((l, idx) => ({
+      id: String(l.id ?? `${String(r.id ?? 'vla')}_l${idx + 1}`),
+      label: String(l.label ?? `Opérateur ${idx + 1}`),
+      serverAdresse: String(l.serverAdresse ?? ''),
+      port: Number(l.port ?? 443),
+      sni: String(l.sni ?? ''),
+      uuidMasked: String(l.uuidMasked ?? '••••-••••'),
+      usedGo: Number(l.usedGo ?? 0),
+      online: Boolean(l.online),
+      lastSeenAt: typeof l.lastSeenAt === 'string' ? l.lastSeenAt : null,
+      speedKbps: Number(l.speedKbps ?? 0),
+    }));
+    const firstLine = lines[0];
+    return {
+      id: String(r.id ?? ''),
+      nom: String(r.nom ?? 'Compte VLESS'),
+      clientId: null,
+      clientNom: String(r.clientNom ?? 'Client libre'),
+      serverId: r.serverId ? String(r.serverId) : null,
+      serverNom: String(r.serverNom ?? ''),
+      serverAdresse: firstLine?.serverAdresse ?? '',
+      port: firstLine?.port ?? 443,
+      transport:
+        asProtocol(r.transport) === 'grpc'
+          ? 'grpc'
+          : asProtocol(r.transport) === 'tcp'
+            ? 'tcp'
+            : 'ws',
+      security: asSecurity(r.security),
+      path: r.path ? String(r.path) : undefined,
+      host: String(r.host ?? ''),
+      sni: firstLine?.sni ?? '',
+      uuidMasked: firstLine?.uuidMasked ?? '••••-••••',
+      lines: lines.length > 0 ? lines : undefined,
+      quotaGo: Number(r.quotaGo ?? 0),
+      quotaUsedGo: Number(r.quotaUsedGo ?? 0),
+      online: Boolean(r.online) || lines.some((l) => l.online),
+      lastSeenAt: typeof r.lastSeenAt === 'string' ? r.lastSeenAt : null,
+      speedKbps:
+        Number(r.speedKbps ?? 0) ||
+        lines.reduce((sum, l) => sum + (Number(l.speedKbps) || 0), 0),
+      expiration: String(r.expiration ?? ''),
+      statut: String(r.statut ?? 'actif').toLowerCase() === 'suspendu' ? 'suspendu' : 'actif',
+      ownerRole: 'admin',
+      portalCode: String(r.portalCode ?? ''),
+      portalLogin: String(r.portalLogin ?? ''),
+      hasPortalPassword: true,
+      createdAt: String(r.createdAt ?? ''),
+    };
+  });
+}
+
+export async function fetchLiveVlessAccounts(): Promise<
+  import('../types/kjvpn').KjvpnVlessAccount[] | null
+> {
+  const res = await kjvpnFetchJson('/api/vless-accounts', { method: 'GET' });
+  if (!res.ok) return null;
+  const rows = extractRows(res.data, ['comptes', 'vlessAccounts', 'rows']);
+  return mapVlessAccountRows(rows);
+}
+
 
 
 

@@ -145,6 +145,42 @@ export function formatGo(value: number): string {
   })} Go`;
 }
 
+// Smart data usage formatting: displays Ko, Mo, or Go accurately even for tiny usage
+export function formatDataSmart(goValue: number): string {
+  const go = Math.max(0, Number(goValue) || 0);
+  if (go === 0) return '0 Mo';
+  const mo = go * 1024;
+  if (mo < 1) {
+    const ko = Math.max(1, Math.round(mo * 1024));
+    return `${ko.toLocaleString('fr-FR')} Ko`;
+  }
+  if (go < 1) {
+    const decimals = mo < 10 ? 2 : 1;
+    return `${mo.toLocaleString('fr-FR', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: decimals,
+    })} Mo`;
+  }
+  return `${go.toLocaleString('fr-FR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })} Go`;
+}
+
+// Format live throughput from kbps (kilobits/s) into Ko/s or Mo/s
+export function formatSpeedKbps(kbpsValue?: number): string {
+  const kbps = Math.max(0, Number(kbpsValue) || 0);
+  if (kbps <= 0) return '0 Ko/s';
+  const koPerSec = kbps / 8;
+  if (koPerSec >= 1024) {
+    return `${(koPerSec / 1024).toLocaleString('fr-FR', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 2,
+    })} Mo/s`;
+  }
+  return `${Math.max(1, Math.round(koPerSec)).toLocaleString('fr-FR')} Ko/s`;
+}
+
 export function formatFcfa(value: number): string {
   return `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} FCFA`;
 }
