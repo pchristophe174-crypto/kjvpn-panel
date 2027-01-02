@@ -11,8 +11,8 @@ import {
   ShieldCheck,
   Trash2,
   UserCog,
-  X,
 } from 'lucide-react';
+import { KjvpnModal } from '../../components/KjvpnModal';
 import type {
   KjvpnState,
   KjvpnSubAdmin,
@@ -433,36 +433,14 @@ export function KjvpnSubAdminsView({
       </div>
 
       {/* Create / Edit Modal */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#05080C]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#121821] border border-[#1E293B] rounded-2xl p-6 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#1E293B]">
-              <div>
-                <h3 className="text-base font-bold text-[#F1F5F9]">
-                  {editing ? `Modifier ${editing.nom}` : 'Nouveau sous-administrateur'}
-                </h3>
-                <p className="text-xs text-[#94A3B8]">
-                  Niveau d’accréditation actuel :{' '}
-                  <strong className="text-[#10B981] tabular-nums">{modalPct} %</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="w-8 h-8 rounded-lg bg-[#0B0F14] border border-[#1E293B] text-[#CBD5E1] flex items-center justify-center cursor-pointer"
-                aria-label="Fermer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSave} className="space-y-5">
+      <KjvpnModal
+        open={modalOpen}
+        title={editing ? `Modifier ${editing.nom}` : 'Nouveau sous-administrateur'}
+        subtitle={`Niveau d’accréditation actuel : ${modalPct} %`}
+        onClose={() => setModalOpen(false)}
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleSave} className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-[#CBD5E1]">Nom complet</label>
@@ -643,26 +621,20 @@ export function KjvpnSubAdminsView({
                   {editing ? 'Enregistrer les droits' : 'Créer le sous-admin'}
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+        </form>
+      </KjvpnModal>
 
-      {createdCreds && (
-        <div
-          className="fixed inset-0 z-50 bg-[#05080C]/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setCreatedCreds(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-[#121821] border border-[#10B981]/40 p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div>
-              <h3 className="text-base font-bold text-[#F1F5F9]">Identifiants Sous-Admin générés</h3>
-              <p className="text-xs text-[#94A3B8] mt-1">
-                Transmettez ces accès à <span className="text-[#F1F5F9] font-medium">{createdCreds.nom}</span>. Le mot de passe n’est pas conservé dans le navigateur.
-              </p>
-            </div>
+      <KjvpnModal
+        open={Boolean(createdCreds)}
+        title="Identifiants Sous-Admin générés"
+        onClose={() => setCreatedCreds(null)}
+        maxWidthClass="max-w-md"
+      >
+        {createdCreds && (
+          <div className="space-y-4">
+            <p className="text-xs text-[#94A3B8]">
+              Transmettez ces accès à <span className="text-[#F1F5F9] font-medium">{createdCreds.nom}</span>. Le mot de passe n’est pas conservé dans le navigateur.
+            </p>
             <div className="rounded-xl bg-[#0B0F14] border border-[#1E293B] p-4 space-y-2 text-xs font-mono">
               <div className="break-all">
                 <span className="text-[#64748B]">Lien du panel : </span>
@@ -707,8 +679,8 @@ export function KjvpnSubAdminsView({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </KjvpnModal>
     </div>
   );
 }

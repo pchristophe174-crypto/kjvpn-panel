@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface KjvpnModalProps {
@@ -27,21 +28,21 @@ export function KjvpnModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 bg-[#05080C]/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[100] bg-[#05080C]/80 backdrop-blur-sm overflow-y-auto p-3 sm:p-5 flex"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidthClass} rounded-2xl bg-[#121821] border border-[#1E293B] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col`}
+        className={`w-full ${maxWidthClass} m-auto rounded-2xl bg-[#121821] border border-[#1E293B] shadow-2xl overflow-hidden max-h-[calc(100dvh-2rem)] flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-[#1E293B] flex items-start justify-between gap-4 shrink-0">
+        <div className="px-5 sm:px-6 py-4 border-b border-[#1E293B] flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-0.5 min-w-0">
             <h3 className="text-base font-semibold text-[#F1F5F9] truncate">{title}</h3>
             {subtitle && <p className="text-xs text-[#94A3B8]">{subtitle}</p>}
@@ -56,9 +57,10 @@ export function KjvpnModal({
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto">{children}</div>
+        <div className="p-5 sm:p-6 min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
