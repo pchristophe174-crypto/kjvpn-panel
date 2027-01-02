@@ -27,6 +27,12 @@ import {
   parseVlessDomainCheck,
   uid,
 } from '../../lib/kjvpnData';
+import {
+  isLiveKjvpnDomain,
+  syncCreateServer,
+  syncDeleteServer,
+  syncUpdateServer,
+} from '../../lib/kjvpnApi';
 import { KjvpnConfirmModal, KjvpnModal } from '../../components/KjvpnModal';
 
 const inputCls =
@@ -2243,6 +2249,59 @@ export function KjvpnServersView({
         desc: `${srv.nom} (${srv.domaine} · ${srv.typeLabel}${srv.sourceMode === 'relay' ? ' · Relais' : ''})`,
       }
     );
+
+    if (isLiveKjvpnDomain()) {
+      const passwordToSend =
+        activeKind === 'udp'
+          ? udpPassword.trim() || null
+          : activeKind === 'ssh'
+            ? sshPassword.trim() || null
+            : null;
+      const payload = {
+        nom: srv.nom,
+        adresse: srv.domaine,
+        pays: 'Global',
+        protocole: srv.kind === 'vless' ? 'VLESS' : srv.kind === 'udp' ? 'UDP' : srv.kind === 'payload' ? 'PAYLOAD' : 'SSH',
+        type_protocole: srv.typeLabel || srv.kind || 'vless',
+        port: srv.port,
+        transport: srv.protocole,
+        securite: srv.securite,
+        sni: srv.sni || null,
+        host_ws: srv.hostHeader || null,
+        chemin: srv.path || null,
+        plage_ports_udp: srv.udpPortRange || null,
+        obfs_udp: srv.udpObfs || null,
+        payload_perso: srv.customPayload || null,
+        utilisateur_ssh: srv.sshUsername || null,
+        mot_de_passe: passwordToSend,
+      };
+      if (isEdit) {
+        void syncUpdateServer(srv.id, payload).then((res) => {
+          if (!res.ok) {
+            onNotify(
+              `Serveur modifié localement (VPS : ${res.error || 'route PUT manquante'}).`
+            );
+          }
+        });
+      } else {
+        void syncCreateServer(payload).then((res) => {
+          if (res.ok && res.id) {
+            const remoteId = res.id;
+            onUpdate((prev) => ({
+              ...prev,
+              servers: prev.servers.map((s) =>
+                s.id === srv.id ? { ...s, id: remoteId } : s
+              ),
+            }));
+          } else if (!res.ok) {
+            onNotify(
+              `Serveur ajouté localement, mais échec VPS : ${res.error || 'erreur serveur'}`
+            );
+          }
+        });
+      }
+    }
+
     onNotify(
       isEdit
         ? `Serveur « ${srv.nom} » mis à jour.`
@@ -3170,10 +3229,20 @@ export function KjvpnServersView({
         onCancel={() => setConfirmDel(null)}
         onConfirm={() => {
           if (!confirmDel) return;
+          const deletedId = confirmDel.id;
           onUpdate(
-            (prev) => ({ ...prev, servers: prev.servers.filter((s) => s.id !== confirmDel.id) }),
+            (prev) => ({ ...prev, servers: prev.servers.filter((s) => s.id !== deletedId) }),
             { op: 'Serveur supprimé', desc: confirmDel.nom }
           );
+          if (isLiveKjvpnDomain()) {
+            void syncDeleteServer(deletedId).then((res) => {
+              if (!res.ok) {
+                onNotify(
+                  `Serveur supprimé localement (VPS : ${res.error || 'route DELETE manquante'}).`
+                );
+              }
+            });
+          }
           onNotify('Serveur supprimé.');
         }}
       />

@@ -2,5 +2,7 @@
   "name": "Veltro — Client VPN VLESS pour Android",
   "description": "Application VPN Android basée sur le protocole VLESS (Reality, TLS, XTLS-Vision) avec analyseur d'URI, QR codes, export Xray JSON, split tunneling et générateur Kotlin VpnService.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -324,7 +324,7 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
         udpObfs: r.obfs_udp ? String(r.obfs_udp) : undefined,
         customPayload: r.payload_perso ? String(r.payload_perso) : undefined,
         sshUsername: r.utilisateur_ssh ? String(r.utilisateur_ssh) : undefined,
-        hasPassword: Boolean(r.secret_chiffre),
+        hasPassword: Boolean(r.mot_de_passe_configure ?? r.secret_chiffre),
         chargePct: 0,
         enLigne: String(r.statut ?? 'actif').toLowerCase() !== 'hors_ligne' &&
           String(r.statut ?? 'actif').toLowerCase() !== 'inactif',
@@ -479,5 +479,73 @@ export async function syncDeleteVlessAccount(
   }
   return { ok: true, xraySynced: Boolean(res.data?.xraySynced) };
 }
+
+export interface ServerSyncPayload {
+  nom: string;
+  adresse: string;
+  pays?: string;
+  protocole: string;
+  type_protocole: string;
+  port: number;
+  transport?: string | null;
+  securite?: string | null;
+  sni?: string | null;
+  host_ws?: string | null;
+  chemin?: string | null;
+  plage_ports_udp?: string | null;
+  obfs_udp?: string | null;
+  payload_perso?: string | null;
+  utilisateur_ssh?: string | null;
+  mot_de_passe?: string | null;
+}
+
+export async function syncCreateServer(
+  payload: ServerSyncPayload
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const res = await kjvpnFetchJson<{ id?: string; succes?: boolean; erreur?: string }>(
+    '/api/serveurs',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Enregistrement serveur VPS échoué.' };
+  }
+  return { ok: true, id: res.data?.id ? String(res.data.id) : undefined };
+}
+
+export async function syncUpdateServer(
+  id: string,
+  payload: Partial<ServerSyncPayload>
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; erreur?: string }>(
+    `/api/serveurs/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: res.error || 'Mise à jour serveur VPS échouée.' };
+  }
+  return { ok: true };
+}
+
+export async function syncDeleteServer(
+  id: string
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; erreur?: string }>(
+    `/api/serveurs/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: res.error || 'Suppression serveur VPS échouée.' };
+  }
+  return { ok: true };
+}
+
 
 

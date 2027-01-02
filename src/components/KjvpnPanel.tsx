@@ -170,10 +170,42 @@ export function KjvpnPanel({
     const snap = await fetchLiveKjvpnSnapshot();
     setSyncingLive(false);
     if (snap.loadedCount > 0) {
-      setState((prev) => ({
-        ...prev,
-        ...snap.patch,
-      }));
+      setState((prev) => {
+        const nextPatch = { ...snap.patch };
+        if (Array.isArray(snap.patch.servers)) {
+          nextPatch.servers = snap.patch.servers.map((remote) => {
+            const match = prev.servers.find(
+              (local) =>
+                local.id === remote.id ||
+                (local.nom === remote.nom && local.domaine === remote.domaine)
+            );
+            if (!match) return remote;
+            return {
+              ...remote,
+              sourceMode: match.sourceMode ?? remote.sourceMode,
+              vlessMode: match.vlessMode ?? remote.vlessMode,
+              proxyTargetWs: match.proxyTargetWs ?? remote.proxyTargetWs,
+              proxyTargetHost: match.proxyTargetHost ?? remote.proxyTargetHost,
+              proxyAllowedPath: match.proxyAllowedPath ?? remote.proxyAllowedPath,
+              proxyAllowInsecureTls:
+                match.proxyAllowInsecureTls ?? remote.proxyAllowInsecureTls,
+              vlessExtraParams: match.vlessExtraParams ?? remote.vlessExtraParams,
+              vlessParamOrder: match.vlessParamOrder ?? remote.vlessParamOrder,
+              primaryOperatorLabel:
+                match.primaryOperatorLabel ?? remote.primaryOperatorLabel,
+              secondaryEnabled: match.secondaryEnabled ?? remote.secondaryEnabled,
+              secondaryLabel: match.secondaryLabel ?? remote.secondaryLabel,
+              secondaryAddress: match.secondaryAddress ?? remote.secondaryAddress,
+              secondarySni: match.secondarySni ?? remote.secondarySni,
+              secondaryPort: match.secondaryPort ?? remote.secondaryPort,
+            };
+          });
+        }
+        return {
+          ...prev,
+          ...nextPatch,
+        };
+      });
       if (showToast) {
         onNotify(
           snap.failedEndpoints.length > 0
