@@ -557,7 +557,8 @@ function mapVlessAccountRows(
         lines.reduce((sum, l) => sum + (Number(l.speedKbps) || 0), 0),
       expiration: String(r.expiration ?? ''),
       statut: String(r.statut ?? 'actif').toLowerCase() === 'suspendu' ? 'suspendu' : 'actif',
-      ownerRole: 'admin',
+      ownerRole:
+        r.ownerRole || r.owner_role ? normalizeKjvpnRole(r.ownerRole ?? r.owner_role) : 'admin',
       portalCode: String(r.portalCode ?? ''),
       portalLogin: String(r.portalLogin ?? ''),
       hasPortalPassword: true,

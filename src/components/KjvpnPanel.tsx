@@ -48,6 +48,7 @@ import { AndroidAppPreview, type KjvpnPreviewMeta } from './AndroidAppPreview';
 import { KjvpnLoginScreen } from './KjvpnLoginScreen';
 import {
   fetchLiveKjvpnSnapshot,
+  fetchLiveVlessAccounts,
   isLiveKjvpnDomain,
   kjvpnAuthMe,
   kjvpnLogout,
@@ -238,6 +239,19 @@ export function KjvpnPanel({
     if (!authUser || authUser.isPreview) return;
     void syncFromVps(false);
   }, [authUser?.id, authUser?.isPreview]);
+
+  // Keep Super Admin dashboard consumption & online counters live every 15s
+  useEffect(() => {
+    if (!authUser || authUser.isPreview || !isLiveKjvpnDomain()) return;
+    if (role !== 'admin' || adminPage !== 'dashboard') return;
+    const timer = window.setInterval(() => {
+      void fetchLiveVlessAccounts().then((rows) => {
+        if (!rows) return;
+        setState((prev) => ({ ...prev, vlessAccounts: rows }));
+      });
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [authUser?.id, authUser?.isPreview, role, adminPage]);
 
   useEffect(() => {
     saveKjvpnState(state);
@@ -922,6 +936,8 @@ export function KjvpnPanel({
               {adminPage === 'dashboard' && (
                 <KjvpnDashboardView
                   role="admin"
+                  isSuperAdmin={role === 'admin'}
+                  allVlessAccounts={state.vlessAccounts || []}
                   state={effectiveAdminState}
                   onNavigateAdmin={setAdminPage}
                   onNavigateReseller={setResellerPage}

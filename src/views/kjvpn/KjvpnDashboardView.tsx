@@ -4,18 +4,39 @@ import type {
   KjvpnResellerPage,
   KjvpnRole,
   KjvpnState,
+  KjvpnVlessAccount,
 } from '../../types/kjvpn';
-import { formatDateFr, formatFcfa, formatGo, getSubscriptionStatus } from '../../lib/kjvpnData';
+import {
+  formatDataSmart,
+  formatDateFr,
+  formatFcfa,
+  formatGo,
+  formatSpeedKbps,
+  getSubscriptionStatus,
+} from '../../lib/kjvpnData';
 
 interface KjvpnDashboardViewProps {
   role: KjvpnRole;
+  isSuperAdmin?: boolean;
+  allVlessAccounts?: KjvpnVlessAccount[];
   state: KjvpnState;
   onNavigateAdmin: (page: KjvpnAdminPage) => void;
   onNavigateReseller: (page: KjvpnResellerPage) => void;
 }
 
+function getAccountUsedGo(account: KjvpnVlessAccount): number {
+  const fromQuota = Math.max(0, Number(account.quotaUsedGo) || 0);
+  const fromLines =
+    account.lines && account.lines.length > 0
+      ? account.lines.reduce((sum, line) => sum + Math.max(0, Number(line.usedGo) || 0), 0)
+      : 0;
+  return Math.max(fromQuota, fromLines);
+}
+
 export function KjvpnDashboardView({
   role,
+  isSuperAdmin = false,
+  allVlessAccounts,
   state,
   onNavigateAdmin,
   onNavigateReseller,
@@ -53,6 +74,54 @@ export function KjvpnDashboardView({
     () => state.servers.filter((s) => s.enLigne).length,
     [state.servers]
   );
+
+  // Super Admin real-time consumption breakdown (always vs Illimité)
+  const consumptionStats = useMemo(() => {
+    const accounts = allVlessAccounts ?? state.vlessAccounts ?? [];
+    let subAdminUsedGo = 0;
+    let resellerUsedGo = 0;
+    let directUsedGo = 0;
+    let subAdminAccounts = 0;
+    let resellerAccounts = 0;
+    let onlineCount = 0;
+    let totalSpeedKbps = 0;
+
+    for (const acc of accounts) {
+      const used = getAccountUsedGo(acc);
+      if (acc.ownerRole === 'subadmin') {
+        subAdminUsedGo += used;
+        subAdminAccounts += 1;
+      } else if (acc.ownerRole === 'reseller') {
+        resellerUsedGo += used;
+        resellerAccounts += 1;
+      } else {
+        directUsedGo += used;
+      }
+
+      const lineOnline = Boolean(acc.lines?.some((l) => l.online));
+      if (acc.online || lineOnline) {
+        onlineCount += 1;
+      }
+
+      const accSpeed =
+        Number(acc.speedKbps) ||
+        (acc.lines ? acc.lines.reduce((s, l) => s + (Number(l.speedKbps) || 0), 0) : 0);
+      totalSpeedKbps += Math.max(0, accSpeed);
+    }
+
+    const totalUsedGo = directUsedGo + subAdminUsedGo + resellerUsedGo;
+    return {
+      subAdminUsedGo,
+      resellerUsedGo,
+      directUsedGo,
+      totalUsedGo,
+      subAdminAccounts,
+      resellerAccounts,
+      totalAccounts: accounts.length,
+      onlineCount,
+      totalSpeedKbps,
+    };
+  }, [allVlessAccounts, state.vlessAccounts]);
 
   // Reseller KPI calculations
   const resellerClients = useMemo(
@@ -122,6 +191,11 @@ export function KjvpnDashboardView({
 
   const totalBandwidthGo = useMemo(
     () => series.reduce((acc, p) => acc + p.go, 0),
+    [series]
+  );
+
+  const peakGo = useMemo(
+    () => (series.length > 0 ? Math.max(...series.map((s) => s.go)) : 0),
     [series]
   );
 
@@ -198,6 +272,88 @@ export function KjvpnDashboardView({
         ))}
       </section>
 
+      {/* Super Admin consumption cards vs Illimité */}
+      {isSuperAdmin && (
+        <section
+          aria-label="Consommation globale des données"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+        >
+          <button
+            type="button"
+            onClick={() => onNavigateAdmin('subadmins')}
+            className="group text-left rounded-2xl bg-[#121821] border border-[#1E293B] hover:border-[#334155] p-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981]"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs text-[#94A3B8]">Consommé · Sous-Admins</span>
+              <span className="text-[11px] font-mono tabular-nums text-[#64748B]">
+                {consumptionStats.subAdminAccounts} compte{consumptionStats.subAdminAccounts > 1 ? 's' : ''}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-[#F1F5F9] tabular-nums tracking-tight group-hover:text-[#10B981] transition-colors">
+                {formatDataSmart(consumptionStats.subAdminUsedGo)}
+              </span>
+              <span className="text-xs font-medium text-[#64748B]">/ Illimité</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateAdmin('resellers')}
+            className="group text-left rounded-2xl bg-[#121821] border border-[#1E293B] hover:border-[#334155] p-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981]"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs text-[#94A3B8]">Consommé · Revendeurs</span>
+              <span className="text-[11px] font-mono tabular-nums text-[#64748B]">
+                {consumptionStats.resellerAccounts} compte{consumptionStats.resellerAccounts > 1 ? 's' : ''}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-[#F1F5F9] tabular-nums tracking-tight group-hover:text-[#10B981] transition-colors">
+                {formatDataSmart(consumptionStats.resellerUsedGo)}
+              </span>
+              <span className="text-xs font-medium text-[#64748B]">/ Illimité</span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateAdmin('vlessAccounts')}
+            className="group text-left rounded-2xl bg-[#121821] border border-[#10B981]/30 hover:border-[#10B981]/60 p-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#10B981]"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs text-[#CBD5E1] font-medium">Total consommé</span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-[#10B981]">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    consumptionStats.onlineCount > 0
+                      ? 'bg-[#10B981] animate-pulse'
+                      : 'bg-[#475569]'
+                  }`}
+                />
+                <span className={consumptionStats.onlineCount > 0 ? 'text-[#10B981]' : 'text-[#64748B]'}>
+                  {consumptionStats.onlineCount} en ligne
+                  {consumptionStats.totalSpeedKbps > 0
+                    ? ` · ${formatSpeedKbps(consumptionStats.totalSpeedKbps)}`
+                    : ''}
+                </span>
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-bold text-[#10B981] tabular-nums tracking-tight">
+                {formatDataSmart(consumptionStats.totalUsedGo)}
+              </span>
+              <span className="text-xs font-medium text-[#64748B]">/ Illimité</span>
+            </div>
+            {consumptionStats.directUsedGo > 0 && (
+              <div className="mt-1.5 text-[11px] text-[#64748B] tabular-nums">
+                Inclut {formatDataSmart(consumptionStats.directUsedGo)} directs Super Admin
+              </div>
+            )}
+          </button>
+        </section>
+      )}
+
       {/* Bandwidth Consumption Area Chart */}
       <section className="rounded-2xl bg-[#121821] border border-[#1E293B] p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
@@ -212,11 +368,16 @@ export function KjvpnDashboardView({
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-[#10B981]">
-            {hoveredPoint ? formatGo(hoveredPoint.go) : `Pic ${formatGo(Math.max(...series.map((s) => s.go)))}`}
+            {hoveredPoint ? formatGo(hoveredPoint.go) : `Pic ${formatGo(peakGo)}`}
           </span>
         </div>
 
         <div className="w-full overflow-hidden">
+          {series.length === 0 ? (
+            <div className="h-[160px] flex items-center justify-center rounded-xl border border-dashed border-[#1E293B] text-xs text-[#64748B]">
+              Aucune donnée historique pour le moment.
+            </div>
+          ) : (
           <svg
             viewBox={`0 0 ${chartGeom.width} ${chartGeom.height}`}
             className="w-full h-[180px] sm:h-[210px] block"
@@ -310,6 +471,7 @@ export function KjvpnDashboardView({
               </g>
             ))}
           </svg>
+          )}
         </div>
       </section>
 
@@ -411,6 +573,13 @@ export function KjvpnDashboardView({
                     </tr>
                   );
                 })}
+                {state.servers.length === 0 && state.resellers.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-6 text-center text-sm text-[#94A3B8]">
+                      Aucun serveur ni revendeur enregistré pour le moment.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
