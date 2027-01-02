@@ -475,7 +475,7 @@ export function KjvpnClientPortalView({
                     height={size}
                     viewBox={`0 0 ${size} ${size}`}
                     className="-rotate-90"
-                    aria-label={`${formatGo(quotaRemaining)} restants sur ${formatGo(quotaTotal)}`}
+                    aria-label={`${formatDataSmart(quotaRemaining)} restants sur ${formatDataSmart(quotaTotal)}`}
                   >
                     <defs>
                       <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">

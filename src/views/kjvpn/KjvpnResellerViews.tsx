@@ -7,6 +7,7 @@ import {
   daysFromNow,
   downloadPlainTextFile,
   downloadZivpnPlainFile,
+  formatDataSmart,
   formatDateFr,
   formatGo,
   formatRelayShareText,
@@ -115,6 +116,7 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
   const [showZivpnInputPwd, setShowZivpnInputPwd] = useState(false);
   const [showZivpnResultPwd, setShowZivpnResultPwd] = useState(true);
   const [isUnlimited, setIsUnlimited] = useState(false);
+  const [quotaUnit, setQuotaUnit] = useState<'mo' | 'go'>('go');
   const [goAmount, setGoAmount] = useState('10');
   const [daysAmount, setDaysAmount] = useState('30');
   const [lastResult, setLastResult] = useState<{
@@ -202,10 +204,28 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
     setRelayPayload(srv.customPayload || '');
   };
 
+  const handleQuotaUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === quotaUnit) return;
+    const current = Number(goAmount);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setGoAmount(String(converted));
+    }
+    setQuotaUnit(nextUnit);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (isReseller && !activeReseller) return;
-    const go = isUnlimited ? 0 : Number(goAmount) || 0;
+    const rawAmount = Number(goAmount);
+    const go = isUnlimited
+      ? 0
+      : Number.isFinite(rawAmount) && rawAmount > 0
+        ? Math.round((quotaUnit === 'mo' ? rawAmount / 1024 : rawAmount) * 100000) / 100000
+        : 0;
     const days = Math.max(1, Number(daysAmount) || 30);
     const client = clients.find((c) => c.id === clientId);
     if (!client) {
@@ -226,13 +246,13 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
         ? state.resellers.find((r) => r.id === client.resellerId) || null
         : null;
     if (!isUnlimited && go <= 0) {
-      onNotify('Indiquez un volume valide en Go.');
+      onNotify(`Indiquez un volume valide en ${quotaUnit === 'mo' ? 'Mo' : 'Go'}.`);
       return;
     }
     if (!isUnlimited && chargeReseller) {
       const available = Math.max(0, chargeReseller.quotaTotalGo - chargeReseller.quotaUtiliseGo);
       if (go > available) {
-        onNotify(`Quota insuffisant pour ${chargeReseller.nom} (disponible : ${formatGo(available)}).`);
+        onNotify(`Quota insuffisant pour ${chargeReseller.nom} (disponible : ${formatDataSmart(available)}).`);
         return;
       }
     }
@@ -373,7 +393,7 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
 
     const existingDevice = clientDevices.find((d) => d.id === deviceId);
     const token = existingDevice?.jetonActivation || generateActivationToken();
-    const volumeLabel = isUnlimited ? 'Illimité' : formatGo(go);
+    const volumeLabel = isUnlimited ? 'Illimité' : formatDataSmart(go);
     const planLabel = `${selectedService.nom} · ${volumeLabel}`;
     const targetExpIso = (() => {
       const existingSub = state.subscriptions.find((s) => s.clientId === client.id);
@@ -398,8 +418,8 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
                 illimite: isUnlimited,
                 quotaRestantGo: isUnlimited
                   ? 0
-                  : Math.round((s.quotaRestantGo + go) * 1000) / 1000,
-                quotaInitialGo: isUnlimited ? 0 : s.quotaInitialGo + go,
+                  : Math.round((s.quotaRestantGo + go) * 100000) / 100000,
+                quotaInitialGo: isUnlimited ? 0 : Math.round((s.quotaInitialGo + go) * 100000) / 100000,
                 expiration: new Date(base + days * 86400000).toISOString(),
                 statut: 'actif' as const,
               };
@@ -481,7 +501,7 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
           ...prev,
           resellers: prev.resellers.map((r) =>
             chargeReseller && r.id === chargeReseller.id && !isUnlimited
-              ? { ...r, quotaUtiliseGo: Math.round((r.quotaUtiliseGo + go) * 1000) / 1000 }
+              ? { ...r, quotaUtiliseGo: Math.round((r.quotaUtiliseGo + go) * 100000) / 100000 }
               : r
           ),
           subscriptions: updatedSubs,
@@ -496,7 +516,7 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
               ? 'Profil UDP ZiVPN généré'
               : isUnlimited
                 ? 'Allocation illimitée'
-                : 'Distribution Go',
+                : 'Distribution data',
         desc: `${volumeLabel} · ${days} j · ${selectedService.nom} (${selectedKind.toUpperCase()}${effectiveSourceMode === 'relay' ? ' · relais' : ''}) → ${client.nom}`,
       }
     );
@@ -545,9 +565,9 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
             <>
               Solde disponible ({isReseller ? 'votre compte' : targetQuotaReseller.nom}) :{' '}
               <span className="font-mono tabular-nums text-[#10B981] font-semibold">
-                {formatGo(remaining)}
+                {formatDataSmart(remaining)}
               </span>{' '}
-              sur {formatGo(targetQuotaReseller.quotaTotalGo)}
+              sur {formatDataSmart(targetQuotaReseller.quotaTotalGo)}
             </>
           ) : (
             'Sélectionnez un client de vos revendeurs pour vérifier le quota disponible.'
@@ -660,7 +680,7 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
                     : 'text-[#94A3B8] hover:text-[#F1F5F9]'
                 }`}
               >
-                Quota limité (Go)
+                Quota limité (Mo / Go)
               </button>
               <button
                 type="button"
@@ -679,20 +699,57 @@ export function KjvpnDistributeView({ state, role, onUpdate, onNotify }: SharedP
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {!isUnlimited ? (
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#CBD5E1]">Volume à distribuer (Go)</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-[#CBD5E1]">
+                    Volume à distribuer ({quotaUnit === 'mo' ? 'Mo' : 'Go'})
+                  </label>
+                  <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => handleQuotaUnitSwitch('mo')}
+                      className={`px-2 py-0.5 rounded transition-colors ${
+                        quotaUnit === 'mo'
+                          ? 'bg-[#10B981] text-[#04130E]'
+                          : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Mo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleQuotaUnitSwitch('go')}
+                      className={`px-2 py-0.5 rounded transition-colors ${
+                        quotaUnit === 'go'
+                          ? 'bg-[#10B981] text-[#04130E]'
+                          : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                      }`}
+                    >
+                      Go
+                    </button>
+                  </div>
+                </div>
                 <input
                   type="number"
-                  min="0.5"
-                  step="0.5"
+                  min={quotaUnit === 'mo' ? '1' : '0.01'}
+                  step="any"
                   required
                   value={goAmount}
                   onChange={(e) => setGoAmount(e.target.value)}
+                  placeholder={quotaUnit === 'mo' ? 'Ex : 700' : 'Ex : 10'}
                   className={inputCls}
                 />
+                {Number(goAmount) > 0 && (
+                  <div className="text-[11px] text-[#64748B] font-mono">
+                    ={' '}
+                    {quotaUnit === 'mo'
+                      ? formatGo(Number(goAmount) / 1024)
+                      : `${Math.round(Number(goAmount) * 1024).toLocaleString('fr-FR')} Mo`}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="rounded-lg bg-[#10B981]/8 border border-[#10B981]/25 px-3.5 py-2.5 flex items-center text-xs text-[#10B981]">
-                Accès illimité pendant toute la durée choisie (aucun quota Go déduit).
+                Accès illimité pendant toute la durée choisie (aucun quota déduit).
               </div>
             )}
             <div className="space-y-1.5">
@@ -1419,7 +1476,7 @@ export function KjvpnAlertsView({ state }: { state: KjvpnState }) {
           id: `q_${s.id}`,
           level: s.quotaRestantGo <= 0.5 ? 'critique' : 'attention',
           title: `Quota faible · ${client?.nom || 'Client'}`,
-          detail: `Il ne reste que ${formatGo(s.quotaRestantGo)} sur ${s.planNom}.`,
+          detail: `Il ne reste que ${formatDataSmart(s.quotaRestantGo)} sur ${s.planNom}.`,
         });
       }
       if (daysLeft <= 3) {

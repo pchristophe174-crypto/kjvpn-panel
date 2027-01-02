@@ -37,6 +37,7 @@ import {
   createInitialKjvpnState,
   daysFromNow,
   formatDateFr,
+  formatDataSmart,
   formatGo,
   loadKjvpnState,
   saveKjvpnState,
@@ -102,7 +103,7 @@ const ADMIN_NAV: { id: KjvpnAdminPage; label: string; icon: typeof Shield }[] = 
   { id: 'subadmins', label: 'Sous-Admins', icon: UserCog },
   { id: 'resellers', label: 'Revendeurs', icon: UserCheck },
   { id: 'clients', label: 'Clients', icon: Users },
-  { id: 'distribute', label: 'Distribuer des Go', icon: Send },
+  { id: 'distribute', label: 'Distribuer (Mo / Go)', icon: Send },
   { id: 'vouchers', label: 'Vouchers', icon: Ticket },
   { id: 'plans', label: 'Forfaits', icon: Package },
   { id: 'subscriptions', label: 'Abonnements', icon: CreditCard },
@@ -120,7 +121,7 @@ const RESELLER_NAV: { id: KjvpnResellerPage; label: string; icon: typeof Shield 
   { id: 'clients', label: 'Mes clients', icon: Users },
   { id: 'plans', label: 'Mes forfaits', icon: Package },
   { id: 'protocols', label: 'Protocoles', icon: Globe },
-  { id: 'distribute', label: 'Distribuer des Go', icon: Send },
+  { id: 'distribute', label: 'Distribuer (Mo / Go)', icon: Send },
   { id: 'vlessAccounts', label: 'Comptes VLESS', icon: KeyRound },
   { id: 'subscriptions', label: 'Mes abonnements', icon: CreditCard },
   { id: 'devices', label: 'Appareils', icon: Smartphone },
@@ -588,7 +589,7 @@ export function KjvpnPanel({
     if (!device) {
       return {
         ok: false,
-        error: 'Jeton introuvable dans le panel. Vérifiez-le dans Appareils ou Distribuer des Go.',
+        error: 'Jeton introuvable dans le panel. Vérifiez-le dans Appareils ou Distribuer (Mo / Go).',
       };
     }
     if (device.statut !== 'autorise') {
@@ -632,8 +633,8 @@ export function KjvpnPanel({
               const base = Math.max(Date.now(), new Date(s.expiration).getTime());
               return {
                 ...s,
-                quotaRestantGo: Math.round((s.quotaRestantGo + voucher.volumeGo) * 1000) / 1000,
-                quotaInitialGo: s.quotaInitialGo + voucher.volumeGo,
+                quotaRestantGo: Math.round((s.quotaRestantGo + voucher.volumeGo) * 100000) / 100000,
+                quotaInitialGo: Math.round((s.quotaInitialGo + voucher.volumeGo) * 100000) / 100000,
                 expiration: new Date(base + voucher.dureeJours * 86400000).toISOString(),
                 statut: 'actif' as const,
               };
@@ -665,13 +666,13 @@ export function KjvpnPanel({
       },
       {
         op: 'Voucher utilisé (App)',
-        desc: `${voucher.code} (+${formatGo(voucher.volumeGo)} · ${voucher.dureeJours} j) → ${activeAppClient.nom}`,
+        desc: `${voucher.code} (+${formatDataSmart(voucher.volumeGo)} · ${voucher.dureeJours} j) → ${activeAppClient.nom}`,
       }
     );
     onNotify(`Voucher ${voucher.code} appliqué à ${activeAppClient.nom}.`);
     return {
       ok: true,
-      message: `+${formatGo(voucher.volumeGo)} et +${voucher.dureeJours} j ajoutés !`,
+      message: `+${formatDataSmart(voucher.volumeGo)} et +${voucher.dureeJours} j ajoutés !`,
     };
   };
 
@@ -968,7 +969,7 @@ export function KjvpnPanel({
               className="min-h-[38px] px-4 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#04130E] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              {isAdminLike ? (canCreateVoucher ? 'Nouveau voucher' : 'Voir mes clients') : 'Distribuer des Go'}
+              {isAdminLike ? (canCreateVoucher ? 'Nouveau voucher' : 'Voir mes clients') : 'Distribuer (Mo / Go)'}
             </button>
           </div>
         </header>

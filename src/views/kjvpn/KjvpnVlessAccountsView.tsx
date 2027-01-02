@@ -213,7 +213,7 @@ function buildCombinedShareText(params: {
     `Client : ${params.clientNom}`,
   ];
   if (params.host.trim()) out.push(`Host : ${params.host.trim()}`);
-  out.push(`Quota total partagé : ${formatGo(params.quotaGo)}`);
+  out.push(`Quota total partagé : ${formatDataSmart(params.quotaGo)}`);
   out.push(`Valide jusqu’au : ${formatDateFr(params.expirationIso)}`);
   out.push('');
   params.lines.forEach((line, idx) => {
@@ -249,7 +249,7 @@ function buildMaskedShareText(params: {
     `Client : ${params.clientNom}`,
   ];
   if (params.host.trim()) lines.push(`Host : ${params.host.trim()}`);
-  lines.push(`Quota : ${formatGo(params.quotaGo)}`);
+  lines.push(`Quota : ${formatDataSmart(params.quotaGo)}`);
   lines.push(`Valide jusqu’au : ${formatDateFr(params.expirationIso)}`);
   lines.push('');
   lines.push('Lien VLESS à importer (V2Box, Streisand, Shadowrocket ou v2rayNG) :');
@@ -658,7 +658,7 @@ export function KjvpnVlessAccountsView({
 
     if (role === 'reseller' && cleanQuota > resellerRemainingGo) {
       onNotify(
-        `Quota insuffisant (${formatGo(resellerRemainingGo)} disponibles sur votre compte).`
+        `Quota insuffisant (${formatDataSmart(resellerRemainingGo)} disponibles sur votre compte).`
       );
       return;
     }
@@ -844,8 +844,8 @@ export function KjvpnVlessAccountsView({
         {
           op: 'Compte VLESS créé',
           desc: isSuperAdmin
-            ? `${newAccount.nom} (${selectedServer.nom} · ${generatedLines.length} ligne${generatedLines.length > 1 ? 's' : ''} · ${formatGo(cleanQuota)} · ${cleanDays} j)`
-            : `${newAccount.nom} (${generatedLines.length} ligne${generatedLines.length > 1 ? 's' : ''} · ${formatGo(cleanQuota)} · ${cleanDays} j)`,
+            ? `${newAccount.nom} (${selectedServer.nom} · ${generatedLines.length} ligne${generatedLines.length > 1 ? 's' : ''} · ${formatDataSmart(cleanQuota)} · ${cleanDays} j)`
+            : `${newAccount.nom} (${generatedLines.length} ligne${generatedLines.length > 1 ? 's' : ''} · ${formatDataSmart(cleanQuota)} · ${cleanDays} j)`,
         }
       );
 
@@ -945,7 +945,7 @@ export function KjvpnVlessAccountsView({
 
     if (role === 'reseller' && deltaQuota > resellerRemainingGo) {
       onNotify(
-        `Quota insuffisant pour ajouter ${formatGo(deltaQuota)} (${formatGo(resellerRemainingGo)} disponibles).`
+        `Quota insuffisant pour ajouter ${formatDataSmart(deltaQuota)} (${formatDataSmart(resellerRemainingGo)} disponibles).`
       );
       return;
     }
@@ -1053,7 +1053,7 @@ export function KjvpnVlessAccountsView({
         }),
         {
           op: 'Compte VLESS modifié',
-          desc: `${updatedAcc.nom} (${nextLines.length} ligne${nextLines.length > 1 ? 's' : ''} · ${formatGo(updatedAcc.quotaGo)}${nextPwd ? ' · mot de passe modifié' : ''})`,
+          desc: `${updatedAcc.nom} (${nextLines.length} ligne${nextLines.length > 1 ? 's' : ''} · ${formatDataSmart(updatedAcc.quotaGo)}${nextPwd ? ' · mot de passe modifié' : ''})`,
         }
       );
 
@@ -1506,7 +1506,7 @@ export function KjvpnVlessAccountsView({
             {role === 'reseller' ? 'Mon quota disponible' : 'Volume total alloué'}
           </div>
           <div className="text-2xl font-extrabold tabular-nums text-[#F1F5F9]">
-            {role === 'reseller' ? formatGo(resellerRemainingGo) : formatGo(stats.volumeGo)}
+            {role === 'reseller' ? formatDataSmart(resellerRemainingGo) : formatDataSmart(stats.volumeGo)}
           </div>
         </div>
       </div>
@@ -2259,7 +2259,7 @@ export function KjvpnVlessAccountsView({
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-[#CBD5E1]">
                   Quota ({quotaUnit === 'mo' ? 'Mo' : 'Go'})
-                  {role === 'reseller' ? ` · dispo ${formatGo(resellerRemainingGo)}` : ''}
+                  {role === 'reseller' ? ` · dispo ${formatDataSmart(resellerRemainingGo)}` : ''}
                 </label>
                 <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[10px] font-semibold">
                   <button
@@ -2493,7 +2493,7 @@ export function KjvpnVlessAccountsView({
                 <div className="flex items-center gap-2">
                   {role === 'reseller' && (
                     <span className="text-[11px] text-[#94A3B8]">
-                      Dispo : {formatGo(resellerRemainingGo)}
+                      Dispo : {formatDataSmart(resellerRemainingGo)}
                     </span>
                   )}
                   <div className="inline-flex rounded-md border border-[#1E293B] bg-[#121821] p-0.5 text-[10px] font-semibold">

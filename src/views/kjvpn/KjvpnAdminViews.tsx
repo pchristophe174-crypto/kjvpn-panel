@@ -979,6 +979,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
   const [clientId, setClientId] = useState('');
   const [planId, setPlanId] = useState('');
   const [goMode, setGoMode] = useState<'add' | 'sub' | 'cut'>('add');
+  const [editUnit, setEditUnit] = useState<'mo' | 'go'>('go');
   const [addGo, setAddGo] = useState('0');
   const [daysMode, setDaysMode] = useState<'add' | 'sub'>('add');
   const [addDays, setAddDays] = useState('0');
@@ -1022,7 +1023,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
       const available = Math.max(0, chargeReseller.quotaTotalGo - chargeReseller.quotaUtiliseGo);
       if (plan.volumeGo > available) {
         onNotify(
-          `Quota insuffisant pour ${chargeReseller.nom} (disponible : ${formatGo(available)}, requis : ${formatGo(plan.volumeGo)}).`
+          `Quota insuffisant pour ${chargeReseller.nom} (disponible : ${formatDataSmart(available)}, requis : ${formatDataSmart(plan.volumeGo)}).`
         );
         return;
       }
@@ -1033,7 +1034,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
         const existing = prev.subscriptions.find((s) => s.clientId === client.id);
         const nextResellers = prev.resellers.map((r) =>
           chargeReseller && r.id === chargeReseller.id
-            ? { ...r, quotaUtiliseGo: Math.round((r.quotaUtiliseGo + plan.volumeGo) * 1000) / 1000 }
+            ? { ...r, quotaUtiliseGo: Math.round((r.quotaUtiliseGo + plan.volumeGo) * 100000) / 100000 }
             : r
         );
         if (existing) {
@@ -1048,8 +1049,8 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
                     planId: plan.id,
                     planNom: plan.nom,
                     illimite: false,
-                    quotaInitialGo: s.quotaInitialGo + plan.volumeGo,
-                    quotaRestantGo: Math.round((s.quotaRestantGo + plan.volumeGo) * 1000) / 1000,
+                    quotaInitialGo: Math.round((s.quotaInitialGo + plan.volumeGo) * 100000) / 100000,
+                    quotaRestantGo: Math.round((s.quotaRestantGo + plan.volumeGo) * 100000) / 100000,
                     expiration: new Date(baseExp + plan.dureeJours * 86400000).toISOString(),
                     statut: 'actif',
                   }
@@ -1072,7 +1073,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
       },
       {
         op: 'Forfait attribué',
-        desc: `${plan.nom} (${formatGo(plan.volumeGo)}) → ${client.nom}`,
+        desc: `${plan.nom} (${formatDataSmart(plan.volumeGo)}) → ${client.nom}`,
       }
     );
     onNotify(`Forfait « ${plan.nom} » attribué à ${client.nom}.`);
@@ -1081,21 +1082,35 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
     setPlanId('');
   };
 
+  const handleEditUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === editUnit) return;
+    const current = Number(addGo);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setAddGo(String(converted));
+    }
+    setEditUnit(nextUnit);
+  };
+
   const handleEdit = (e: FormEvent) => {
     e.preventDefault();
     if (!editing) return;
-    const rawGo = Math.max(0, Number(addGo) || 0);
+    const rawVal = Math.max(0, Number(addGo) || 0);
+    const rawGo = Math.round((editUnit === 'mo' ? rawVal / 1024 : rawVal) * 100000) / 100000;
     const deltaGo = goMode === 'sub' ? -rawGo : rawGo;
     const rawDays = Math.max(0, Number(addDays) || 0);
     const deltaDays = daysMode === 'sub' ? -rawDays : rawDays;
 
     const historyParts: string[] = [];
     if (goMode === 'cut') {
-      historyParts.push('Quota coupé (0 Go)');
+      historyParts.push('Quota coupé (0 Mo)');
     } else if (deltaGo > 0) {
-      historyParts.push(`+${formatGo(deltaGo)}`);
+      historyParts.push(`+${formatDataSmart(deltaGo)}`);
     } else if (deltaGo < 0) {
-      historyParts.push(`−${formatGo(Math.abs(deltaGo))}`);
+      historyParts.push(`−${formatDataSmart(Math.abs(deltaGo))}`);
     }
     if (deltaDays > 0) historyParts.push(`+${deltaDays} j`);
     if (deltaDays < 0) historyParts.push(`−${Math.abs(deltaDays)} j`);
@@ -1124,10 +1139,10 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
             ...s,
             quotaRestantGo: s.illimite
               ? s.quotaRestantGo
-              : Math.max(0, Math.round((s.quotaRestantGo + deltaGo) * 1000) / 1000),
+              : Math.max(0, Math.round((s.quotaRestantGo + deltaGo) * 100000) / 100000),
             quotaInitialGo:
               !s.illimite && deltaGo > 0
-                ? Math.round((s.quotaInitialGo + deltaGo) * 1000) / 1000
+                ? Math.round((s.quotaInitialGo + deltaGo) * 100000) / 100000
                 : s.quotaInitialGo,
             expiration: deltaDays !== 0 ? new Date(nextExpMs).toISOString() : s.expiration,
             statut: editStatus,
@@ -1139,7 +1154,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
         desc: historyParts.join(' · '),
       }
     );
-    onNotify(goMode === 'cut' ? 'Quota coupé à 0 Go.' : 'Abonnement mis à jour.');
+    onNotify(goMode === 'cut' ? 'Quota coupé à 0 Mo.' : 'Abonnement mis à jour.');
     setEditing(null);
   };
 
@@ -1147,10 +1162,11 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
     if (!editing) return 0;
     if (goMode === 'cut') return 0;
     if (editing.illimite) return null;
-    const rawGo = Math.max(0, Number(addGo) || 0);
+    const rawVal = Math.max(0, Number(addGo) || 0);
+    const rawGo = Math.round((editUnit === 'mo' ? rawVal / 1024 : rawVal) * 100000) / 100000;
     const delta = goMode === 'sub' ? -rawGo : rawGo;
-    return Math.max(0, Math.round((editing.quotaRestantGo + delta) * 1000) / 1000);
-  }, [editing, goMode, addGo]);
+    return Math.max(0, Math.round((editing.quotaRestantGo + delta) * 100000) / 100000);
+  }, [editing, goMode, addGo, editUnit]);
 
   return (
     <div className="space-y-5">
@@ -1212,7 +1228,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
                       {s.illimite ? (
                         <span className="text-[#10B981] font-semibold">Illimité</span>
                       ) : (
-                        <span className="text-[#CBD5E1]">{formatGo(s.quotaRestantGo)}</span>
+                        <span className="text-[#CBD5E1]">{formatDataSmart(s.quotaRestantGo)}</span>
                       )}
                     </td>
                     <td className="py-3 px-4 tabular-nums text-[#94A3B8] whitespace-nowrap">
@@ -1238,6 +1254,7 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
                           onClick={() => {
                             setEditing(s);
                             setGoMode('add');
+                            setEditUnit(!s.illimite && s.quotaRestantGo > 0 && s.quotaRestantGo < 1 ? 'mo' : 'go');
                             setAddGo('0');
                             setDaysMode('add');
                             setAddDays('0');
@@ -1329,20 +1346,50 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
         title="Ajuster l’abonnement"
         subtitle={
           editing
-            ? `Actuel : ${editing.illimite ? 'Illimité' : formatGo(editing.quotaRestantGo)} · expire le ${formatDateFr(editing.expiration)}`
+            ? `Actuel : ${editing.illimite ? 'Illimité' : formatDataSmart(editing.quotaRestantGo)} · expire le ${formatDateFr(editing.expiration)}`
             : ''
         }
         onClose={() => setEditing(null)}
       >
         <form onSubmit={handleEdit} className="space-y-4">
           <div className="space-y-2">
-            <label className="text-xs font-medium text-[#CBD5E1]">Action sur le quota (Go)</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-[#CBD5E1]">
+                Action sur le quota ({editUnit === 'mo' ? 'Mo' : 'Go'})
+              </label>
+              {goMode !== 'cut' && (
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleEditUnitSwitch('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      editUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleEditUnitSwitch('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      editUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0D1219] border border-[#1E293B]">
               {(
                 [
                   { id: 'add', label: '+ Ajouter' },
                   { id: 'sub', label: '− Retrancher' },
-                  { id: 'cut', label: 'Couper (0 Go)' },
+                  { id: 'cut', label: 'Couper (0 Mo)' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -1374,29 +1421,37 @@ export function KjvpnSubscriptionsView({ state, role, onUpdate, onNotify }: Shar
                 <input
                   type="number"
                   min="0"
-                  step="0.5"
+                  step="any"
                   value={addGo}
                   onChange={(e) => setAddGo(e.target.value)}
                   disabled={Boolean(editing?.illimite)}
-                  placeholder={editing?.illimite ? 'Forfait illimité' : 'Ex : 5'}
+                  placeholder={editing?.illimite ? 'Forfait illimité' : editUnit === 'mo' ? 'Ex : 500' : 'Ex : 5'}
                   className={inputCls}
                 />
+                {!editing?.illimite && Number(addGo) > 0 && (
+                  <p className="text-[11px] text-[#64748B] font-mono">
+                    ={' '}
+                    {editUnit === 'mo'
+                      ? formatGo(Number(addGo) / 1024)
+                      : `${Math.round(Number(addGo) * 1024).toLocaleString('fr-FR')} Mo`}
+                  </p>
+                )}
                 {editing?.illimite && (
                   <p className="text-[11px] text-[#94A3B8]">
-                    Forfait illimité : utilisez <strong className="text-[#FCA5A5]">Couper (0 Go)</strong> si vous souhaitez arrêter l’accès immédiatement.
+                    Forfait illimité : utilisez <strong className="text-[#FCA5A5]">Couper (0 Mo)</strong> si vous souhaitez arrêter l’accès immédiatement.
                   </p>
                 )}
               </div>
             ) : (
               <div className="p-3 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/30 text-xs text-[#FCA5A5]">
-                Le solde du client sera ramené à <strong>0 Go</strong>{editing?.illimite ? ' (forfait illimité désactivé)' : ''} et son statut passera à <strong>{editStatus}</strong>.
+                Le solde du client sera ramené à <strong>0 Mo</strong>{editing?.illimite ? ' (forfait illimité désactivé)' : ''} et son statut passera à <strong>{editStatus}</strong>.
               </div>
             )}
 
             <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#0D1219] border border-[#1E293B] text-xs">
               <span className="text-[#94A3B8]">Nouveau solde prévu</span>
               <span className={`font-mono font-semibold tabular-nums ${previewNextGo === 0 ? 'text-[#FCA5A5]' : 'text-[#10B981]'}`}>
-                {previewNextGo === null ? 'Illimité' : previewNextGo === 0 ? '0 Go (coupé)' : formatGo(previewNextGo)}
+                {previewNextGo === null ? 'Illimité' : previewNextGo === 0 ? '0 Mo (coupé)' : formatDataSmart(previewNextGo)}
               </span>
             </div>
           </div>

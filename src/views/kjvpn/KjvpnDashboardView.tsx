@@ -232,7 +232,7 @@ export function KjvpnDashboardView({
       : [
           {
             label: 'Quota disponible',
-            value: formatGo(resellerRemainingGo),
+            value: formatDataSmart(resellerRemainingGo),
             onClick: () => onNavigateReseller('distribute'),
           },
           {
@@ -611,7 +611,7 @@ export function KjvpnDashboardView({
               onClick={() => onNavigateReseller('distribute')}
               className="text-xs font-medium text-[#10B981] hover:text-[#34D399] whitespace-nowrap shrink-0 transition-colors"
             >
-              Distribuer des Go
+              Distribuer (Mo / Go)
             </button>
           </div>
 
@@ -641,7 +641,7 @@ export function KjvpnDashboardView({
                       </td>
                       <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">{sub.planNom}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
-                        {formatGo(sub.quotaRestantGo)}
+                        {formatDataSmart(sub.quotaRestantGo)}
                       </td>
                       <td className="py-3 px-4 tabular-nums text-[#94A3B8] whitespace-nowrap">
                         {formatDateFr(sub.expiration)}

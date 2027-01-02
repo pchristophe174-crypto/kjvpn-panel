@@ -16,6 +16,7 @@ import {
   PANEL_LOGIN_URL,
   daysFromNow,
   formatAccountShareText,
+  formatDataSmart,
   formatDateFr,
   formatFcfa,
   formatGo,
@@ -80,6 +81,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
   const [creditTarget, setCreditTarget] = useState<KjvpnReseller | null>(null);
   const [protoTarget, setProtoTarget] = useState<KjvpnReseller | null>(null);
   const [creditGo, setCreditGo] = useState('100');
+  const [creditUnit, setCreditUnit] = useState<'mo' | 'go'>('go');
   const [creditDays, setCreditDays] = useState('30');
 
   const [nom, setNom] = useState('');
@@ -88,6 +90,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [quotaGo, setQuotaGo] = useState('200');
+  const [quotaUnit, setQuotaUnit] = useState<'mo' | 'go'>('go');
   const [validDays, setValidDays] = useState('30');
   const [expDate, setExpDate] = useState(() => toDateInputValue(daysFromNow(30)));
   const [statut, setStatut] = useState<'actif' | 'suspendu'>('actif');
@@ -210,6 +213,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
     setTelephone(DEFAULT_PHONE_PREFIX);
     setPassword('');
     setShowPassword(false);
+    setQuotaUnit('go');
     setQuotaGo('200');
     setValidDays('30');
     setExpDate(toDateInputValue(daysFromNow(30)));
@@ -229,7 +233,13 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
     setTelephone(r.telephone || DEFAULT_PHONE_PREFIX);
     setPassword('');
     setShowPassword(false);
-    setQuotaGo(String(r.quotaTotalGo));
+    if (r.quotaTotalGo > 0 && r.quotaTotalGo < 1) {
+      setQuotaUnit('mo');
+      setQuotaGo(String(Math.round(r.quotaTotalGo * 1024 * 100) / 100));
+    } else {
+      setQuotaUnit('go');
+      setQuotaGo(String(r.quotaTotalGo));
+    }
     setExpDate(toDateInputValue(r.expiration));
     setStatut(r.statut);
     setAssignedSubAdminId(r.subAdminId || '');
@@ -239,13 +249,40 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
     setModalOpen(true);
   };
 
+  const handleQuotaUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === quotaUnit) return;
+    const current = Number(quotaGo);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setQuotaGo(String(converted));
+    }
+    setQuotaUnit(nextUnit);
+  };
+
+  const handleCreditUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === creditUnit) return;
+    const current = Number(creditGo);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setCreditGo(String(converted));
+    }
+    setCreditUnit(nextUnit);
+  };
+
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
     if (!nom.trim()) return;
     const cleanEmail = formatKjvpnEmail(identifiant.trim() || nom.trim());
     const cleanId = cleanEmail.split('@')[0];
     const cleanPwd = password.trim();
-    const parsedQuota = Math.max(0, Number(quotaGo) || 0);
+    const rawQuota = Math.max(0, Number(quotaGo) || 0);
+    const parsedQuota = Math.round((quotaUnit === 'mo' ? rawQuota / 1024 : rawQuota) * 100000) / 100000;
     const allowedProtos = newAllowed.length > 0 ? newAllowed : (['vless'] as ServerKind[]);
 
     if (editing) {
@@ -287,7 +324,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
         }),
         {
           op: 'Revendeur modifié',
-          desc: `${nom.trim()} (${cleanEmail} · ${formatGo(parsedQuota)}${cleanPwd ? ' · mot de passe mis à jour' : ''})`,
+          desc: `${nom.trim()} (${cleanEmail} · ${formatDataSmart(parsedQuota)}${cleanPwd ? ' · mot de passe mis à jour' : ''})`,
         }
       );
       onNotify(`Revendeur « ${nom.trim()} » mis à jour.`);
@@ -329,7 +366,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
       (prev) => ({ ...prev, resellers: [res, ...prev.resellers] }),
       {
         op: 'Revendeur créé',
-        desc: `${res.nom} (${cleanEmail} · ${formatGo(res.quotaTotalGo)}${ownerSubAdminId ? ' · rattaché au sous-admin' : ''})`,
+        desc: `${res.nom} (${cleanEmail} · ${formatDataSmart(res.quotaTotalGo)}${ownerSubAdminId ? ' · rattaché au sous-admin' : ''})`,
       }
     );
     onNotify(`Revendeur « ${res.nom} » créé (${cleanEmail}).`);
@@ -347,7 +384,8 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
   const handleCredit = (e: FormEvent) => {
     e.preventDefault();
     if (!creditTarget) return;
-    const g = Number(creditGo) || 0;
+    const rawG = Number(creditGo) || 0;
+    const g = Math.round((creditUnit === 'mo' ? rawG / 1024 : rawG) * 100000) / 100000;
     const d = Number(creditDays) || 0;
     onUpdate(
       (prev) => ({
@@ -357,14 +395,14 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
           const baseExp = Math.max(Date.now(), new Date(r.expiration).getTime());
           return {
             ...r,
-            quotaTotalGo: r.quotaTotalGo + g,
+            quotaTotalGo: Math.round((r.quotaTotalGo + g) * 100000) / 100000,
             expiration: d > 0 ? new Date(baseExp + d * 86400000).toISOString() : r.expiration,
           };
         }),
       }),
-      { op: 'Recharge revendeur', desc: `${creditTarget.nom} (+${formatGo(g)} · +${d} j)` }
+      { op: 'Recharge revendeur', desc: `${creditTarget.nom} (+${formatDataSmart(g)} · +${d} j)` }
     );
-    onNotify(`Solde de « ${creditTarget.nom} » rechargé (+${formatGo(g)}).`);
+    onNotify(`Solde de « ${creditTarget.nom} » rechargé (+${formatDataSmart(g)}).`);
     setCreditTarget(null);
   };
 
@@ -390,10 +428,10 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
         <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
           <div className="text-[11px] font-medium text-[#94A3B8]">Quota alloué</div>
           <div className="text-2xl font-extrabold tabular-nums text-[#F1F5F9]">
-            {formatGo(stats.totalQuota)}
+            {formatDataSmart(stats.totalQuota)}
           </div>
           <div className="text-[11px] text-[#94A3B8] font-mono tabular-nums">
-            {formatGo(stats.usedQuota)} utilisés · {formatGo(Math.max(0, stats.totalQuota - stats.usedQuota))} libres
+            {formatDataSmart(stats.usedQuota)} utilisés · {formatDataSmart(Math.max(0, stats.totalQuota - stats.usedQuota))} libres
           </div>
         </div>
         <div className="rounded-2xl bg-[#121821] border border-[#1E293B] p-4 space-y-1">
@@ -531,10 +569,10 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
                     )}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="font-mono tabular-nums text-xs text-[#CBD5E1]">
-                        {formatGo(r.quotaUtiliseGo)} / {formatGo(r.quotaTotalGo)} ({pct} %)
+                        {formatDataSmart(r.quotaUtiliseGo)} / {formatDataSmart(r.quotaTotalGo)} ({pct} %)
                       </div>
                       <div className="text-[10px] font-mono text-[#64748B]">
-                        Reste {formatGo(restantGo)}
+                        Reste {formatDataSmart(restantGo)}
                       </div>
                       <div className="w-28 ml-auto mt-1 h-1 rounded-full bg-[#1E293B] overflow-hidden">
                         <div
@@ -592,6 +630,7 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
                           type="button"
                           onClick={() => {
                             setCreditTarget(r);
+                            setCreditUnit('go');
                             setCreditGo('100');
                             setCreditDays('30');
                           }}
@@ -701,20 +740,55 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#CBD5E1]">
-                {editing ? 'Quota total (Go)' : 'Quota initial (Go)'}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#CBD5E1]">
+                  {editing ? 'Quota total' : 'Quota initial'} ({quotaUnit === 'mo' ? 'Mo' : 'Go'})
+                </label>
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleQuotaUnitSwitch('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      quotaUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuotaUnitSwitch('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      quotaUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
               <input
                 type="number"
                 min="0"
-                step="1"
+                step="any"
                 value={quotaGo}
                 onChange={(e) => setQuotaGo(e.target.value)}
+                placeholder={quotaUnit === 'mo' ? 'Ex : 500' : 'Ex : 200'}
                 className={inputCls}
               />
+              {Number(quotaGo) > 0 && (
+                <div className="text-[11px] text-[#64748B] font-mono">
+                  ={' '}
+                  {quotaUnit === 'mo'
+                    ? formatGo(Number(quotaGo) / 1024)
+                    : `${Math.round(Number(quotaGo) * 1024).toLocaleString('fr-FR')} Mo`}
+                </div>
+              )}
               {editing && (
                 <div className="text-[11px] text-[#94A3B8] font-mono">
-                  Déjà utilisé : {formatGo(editing.quotaUtiliseGo)}
+                  Déjà utilisé : {formatDataSmart(editing.quotaUtiliseGo)}
                 </div>
               )}
             </div>
@@ -1088,14 +1162,51 @@ export function KjvpnResellersView({ state, role, onUpdate, onNotify }: SharedPr
         <form onSubmit={handleCredit} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#CBD5E1]">Go à ajouter</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#CBD5E1]">
+                  {creditUnit === 'mo' ? 'Mo' : 'Go'} à ajouter
+                </label>
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleCreditUnitSwitch('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      creditUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCreditUnitSwitch('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      creditUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
               <input
                 type="number"
-                min="1"
+                min="0"
+                step="any"
                 value={creditGo}
                 onChange={(e) => setCreditGo(e.target.value)}
                 className={inputCls}
               />
+              {Number(creditGo) > 0 && (
+                <div className="text-[11px] text-[#64748B] font-mono">
+                  ={' '}
+                  {creditUnit === 'mo'
+                    ? formatGo(Number(creditGo) / 1024)
+                    : `${Math.round(Number(creditGo) * 1024).toLocaleString('fr-FR')} Mo`}
+                </div>
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Jours à ajouter</label>
@@ -1240,7 +1351,7 @@ export function KjvpnVouchersView({ state, onUpdate, onNotify }: SharedProps) {
                   </td>
                   <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">{v.planNom}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
-                    {formatGo(v.volumeGo)}
+                    {formatDataSmart(v.volumeGo)}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#94A3B8] whitespace-nowrap">
                     {v.prixFcfa === 0 ? 'Gratuit' : formatFcfa(v.prixFcfa)}
@@ -1312,7 +1423,7 @@ export function KjvpnVouchersView({ state, onUpdate, onNotify }: SharedProps) {
               <select value={planId} onChange={(e) => setPlanId(e.target.value)} className={inputCls}>
                 {state.plans.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.nom} — {formatGo(p.volumeGo)} · {formatFcfa(p.prixFcfa)}
+                    {p.nom} — {formatDataSmart(p.volumeGo)} · {formatFcfa(p.prixFcfa)}
                   </option>
                 ))}
               </select>
@@ -1353,16 +1464,32 @@ export function KjvpnCampaignsView({ state, onUpdate, onNotify }: SharedProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [nom, setNom] = useState('');
   const [volumeGo, setVolumeGo] = useState('2');
+  const [volumeUnit, setVolumeUnit] = useState<'mo' | 'go'>('go');
   const [dureeJours, setDureeJours] = useState('2');
   const [maxUses, setMaxUses] = useState('100');
+
+  const handleVolumeUnitSwitch = (nextUnit: 'mo' | 'go') => {
+    if (nextUnit === volumeUnit) return;
+    const current = Number(volumeGo);
+    if (Number.isFinite(current) && current > 0) {
+      const converted =
+        nextUnit === 'mo'
+          ? Math.round(current * 1024 * 100) / 100
+          : Math.round((current / 1024) * 10000) / 10000;
+      setVolumeGo(String(converted));
+    }
+    setVolumeUnit(nextUnit);
+  };
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
     if (!nom.trim()) return;
+    const rawVol = Number(volumeGo) || 2;
+    const volGo = Math.round((volumeUnit === 'mo' ? rawVol / 1024 : rawVol) * 100000) / 100000;
     const cmp: KjvpnCampaign = {
       id: uid('cmp'),
       nom: nom.trim(),
-      volumeGo: Number(volumeGo) || 2,
+      volumeGo: volGo,
       dureeJours: Number(dureeJours) || 1,
       maxUtilisations: Number(maxUses) || 50,
       utilisations: 0,
@@ -1371,7 +1498,7 @@ export function KjvpnCampaignsView({ state, onUpdate, onNotify }: SharedProps) {
     };
     onUpdate(
       (prev) => ({ ...prev, campaigns: [cmp, ...prev.campaigns] }),
-      { op: 'Campagne créée', desc: `${cmp.nom} (${formatGo(cmp.volumeGo)})` }
+      { op: 'Campagne créée', desc: `${cmp.nom} (${formatDataSmart(cmp.volumeGo)})` }
     );
     onNotify(`Campagne « ${cmp.nom} » lancée.`);
     setModalOpen(false);
@@ -1409,7 +1536,7 @@ export function KjvpnCampaignsView({ state, onUpdate, onNotify }: SharedProps) {
                 <tr key={c.id} className="hover:bg-[#171F2B] transition-colors">
                   <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">{c.nom}</td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#CBD5E1] whitespace-nowrap">
-                    {formatGo(c.volumeGo)}
+                    {formatDataSmart(c.volumeGo)}
                   </td>
                   <td className="py-3 px-4 text-right tabular-nums text-[#CBD5E1] whitespace-nowrap">
                     {c.dureeJours} j
@@ -1459,15 +1586,52 @@ export function KjvpnCampaignsView({ state, onUpdate, onNotify }: SharedProps) {
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[#CBD5E1]">Volume (Go)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-[#CBD5E1]">
+                  Volume ({volumeUnit === 'mo' ? 'Mo' : 'Go'})
+                </label>
+                <div className="inline-flex rounded-md border border-[#1E293B] bg-[#0B0F14] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => handleVolumeUnitSwitch('mo')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      volumeUnit === 'mo'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Mo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleVolumeUnitSwitch('go')}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      volumeUnit === 'go'
+                        ? 'bg-[#10B981] text-[#04130E]'
+                        : 'text-[#94A3B8] hover:text-[#F1F5F9]'
+                    }`}
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
               <input
                 type="number"
-                min="0.5"
-                step="0.5"
+                min={volumeUnit === 'mo' ? '1' : '0.01'}
+                step="any"
                 value={volumeGo}
                 onChange={(e) => setVolumeGo(e.target.value)}
+                placeholder={volumeUnit === 'mo' ? 'Ex : 500' : 'Ex : 2'}
                 className={inputCls}
               />
+              {Number(volumeGo) > 0 && (
+                <div className="text-[11px] text-[#64748B] font-mono">
+                  ={' '}
+                  {volumeUnit === 'mo'
+                    ? formatGo(Number(volumeGo) / 1024)
+                    : `${Math.round(Number(volumeGo) * 1024).toLocaleString('fr-FR')} Mo`}
+                </div>
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Durée (j)</label>

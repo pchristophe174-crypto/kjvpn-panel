@@ -26,6 +26,7 @@ import {
   computeSubAdminAccessPct,
   daysFromNow,
   formatAccountShareText,
+  formatDataSmart,
   formatDateFr,
   formatKjvpnEmail,
   generateAccountPassword,
@@ -414,8 +415,14 @@ export function KjvpnSubAdminsView({
                         ).length
                       }{' '}
                       client(s) ·{' '}
-                      {ownedResellers.reduce((acc, r) => acc + (r.quotaUtiliseGo || 0), 0)} /{' '}
-                      {ownedResellers.reduce((acc, r) => acc + (r.quotaTotalGo || 0), 0)} Go consommés
+                      {formatDataSmart(
+                        ownedResellers.reduce((acc, r) => acc + (r.quotaUtiliseGo || 0), 0)
+                      )}{' '}
+                      /{' '}
+                      {formatDataSmart(
+                        ownedResellers.reduce((acc, r) => acc + (r.quotaTotalGo || 0), 0)
+                      )}{' '}
+                      consommés
                     </div>
                   )}
                 </div>
