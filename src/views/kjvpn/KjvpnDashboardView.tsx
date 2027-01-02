@@ -162,12 +162,16 @@ export function KjvpnDashboardView({
     const padTop = 18;
     const padBottom = 26;
     const padX = 16;
-    const maxVal = Math.max(100, ...series.map((p) => p.go)) * 1.12;
+    const rawPeak = series.length > 0 ? Math.max(...series.map((p) => p.go)) : 0;
+    const maxVal = Math.max(0.005, rawPeak) * 1.18;
     const usableW = width - padX * 2;
     const usableH = height - padTop - padBottom;
 
     const pts = series.map((p, idx) => {
-      const x = padX + (series.length <= 1 ? 0 : (idx / (series.length - 1)) * usableW);
+      const x =
+        series.length <= 1
+          ? width / 2
+          : padX + (idx / (series.length - 1)) * usableW;
       const y = padTop + usableH - (p.go / maxVal) * usableH;
       return { x, y, ...p };
     });
@@ -182,9 +186,11 @@ export function KjvpnDashboardView({
       .join(' ');
 
     const areaPath =
-      pts.length > 0
+      pts.length > 1
         ? `${linePath} L ${pts[pts.length - 1].x} ${height - padBottom} L ${pts[0].x} ${height - padBottom} Z`
-        : '';
+        : pts.length === 1
+          ? `M ${pts[0].x - 36} ${height - padBottom} L ${pts[0].x - 36} ${pts[0].y} L ${pts[0].x + 36} ${pts[0].y} L ${pts[0].x + 36} ${height - padBottom} Z`
+          : '';
 
     return { width, height, padBottom, pts, linePath, areaPath };
   }, [series]);
@@ -363,12 +369,12 @@ export function KjvpnDashboardView({
             </h2>
             <p className="text-xs text-[#94A3B8]">
               {hoveredPoint
-                ? `Jour ${hoveredPoint.label} · ${formatGo(hoveredPoint.go)}`
-                : `Cumul 30 derniers jours · ${formatGo(totalBandwidthGo)}`}
+                ? `${hoveredPoint.label} · ${formatDataSmart(hoveredPoint.go)}`
+                : `Cumul ${series.length > 0 ? `${series.length} jour${series.length > 1 ? 's' : ''}` : '30 derniers jours'} · ${formatDataSmart(totalBandwidthGo)}`}
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-[#10B981]">
-            {hoveredPoint ? formatGo(hoveredPoint.go) : `Pic ${formatGo(peakGo)}`}
+            {hoveredPoint ? formatDataSmart(hoveredPoint.go) : `Pic ${formatDataSmart(peakGo)}`}
           </span>
         </div>
 
@@ -445,9 +451,9 @@ export function KjvpnDashboardView({
               </>
             )}
 
-            {/* X-axis day labels & hover hit zones */}
+            {/* X-axis day labels, points & hover hit zones */}
             {chartGeom.pts.map((pt, i) => (
-              <g key={pt.label}>
+              <g key={`${pt.label}-${i}`}>
                 <rect
                   x={pt.x - 28}
                   y={0}
@@ -456,7 +462,17 @@ export function KjvpnDashboardView({
                   fill="transparent"
                   onMouseEnter={() => setHoveredIdx(i)}
                 />
-                {i % 2 === 0 && (
+                {(chartGeom.pts.length <= 12 || hoveredIdx === i) && (
+                  <circle
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={hoveredIdx === i ? 5 : 4}
+                    fill={hoveredIdx === i ? '#10B981' : '#0B0F14'}
+                    stroke="#10B981"
+                    strokeWidth="2.5"
+                  />
+                )}
+                {(chartGeom.pts.length <= 10 || i % 2 === 0 || i === chartGeom.pts.length - 1) && (
                   <text
                     x={pt.x}
                     y={chartGeom.height - 6}
@@ -465,7 +481,7 @@ export function KjvpnDashboardView({
                     fontSize="11"
                     className="font-mono"
                   >
-                    J{pt.label}
+                    {pt.label}
                   </text>
                 )}
               </g>

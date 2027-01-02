@@ -191,6 +191,7 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
     vouchersRes,
     historyRes,
     vlessRes,
+    bwRes,
   ] = await Promise.all([
     kjvpnFetchJson('/api/clients', { method: 'GET' }),
     kjvpnFetchJson('/api/abonnements', { method: 'GET' }),
@@ -200,6 +201,7 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
     kjvpnFetchJson('/api/vouchers', { method: 'GET' }),
     kjvpnFetchJson('/api/historique', { method: 'GET' }),
     kjvpnFetchJson('/api/vless-accounts', { method: 'GET' }),
+    kjvpnFetchJson('/api/stats/bandwidth', { method: 'GET' }),
   ]);
 
   const failedEndpoints: string[] = [];
@@ -210,6 +212,14 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
     loadedCount++;
     const rows = extractRows(vlessRes.data, ['comptes', 'vlessAccounts', 'rows']);
     patch.vlessAccounts = mapVlessAccountRows(rows);
+  }
+
+  if (bwRes.ok) {
+    const rows = extractRows(bwRes.data, ['series', 'bandwidth', 'rows']);
+    patch.bandwidthSeries = rows.map((r) => ({
+      label: String(r.label ?? r.day ?? r.date ?? ''),
+      go: Math.max(0, Number(r.go ?? r.used_go ?? r.usedGo ?? 0)),
+    }));
   }
 
   if (clientsRes.ok) {
@@ -574,6 +584,18 @@ export async function fetchLiveVlessAccounts(): Promise<
   if (!res.ok) return null;
   const rows = extractRows(res.data, ['comptes', 'vlessAccounts', 'rows']);
   return mapVlessAccountRows(rows);
+}
+
+export async function fetchLiveBandwidthSeries(): Promise<
+  { label: string; go: number }[] | null
+> {
+  const res = await kjvpnFetchJson('/api/stats/bandwidth', { method: 'GET' });
+  if (!res.ok) return null;
+  const rows = extractRows(res.data, ['series', 'bandwidth', 'rows']);
+  return rows.map((r) => ({
+    label: String(r.label ?? r.day ?? r.date ?? ''),
+    go: Math.max(0, Number(r.go ?? r.used_go ?? r.usedGo ?? 0)),
+  }));
 }
 
 

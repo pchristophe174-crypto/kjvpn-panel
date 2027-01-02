@@ -47,6 +47,7 @@ import { DEFAULT_ROUTING, DEFAULT_SETTINGS, DEMO_PROFILES } from '../lib/default
 import { AndroidAppPreview, type KjvpnPreviewMeta } from './AndroidAppPreview';
 import { KjvpnLoginScreen } from './KjvpnLoginScreen';
 import {
+  fetchLiveBandwidthSeries,
   fetchLiveKjvpnSnapshot,
   fetchLiveVlessAccounts,
   isLiveKjvpnDomain,
@@ -240,7 +241,7 @@ export function KjvpnPanel({
     void syncFromVps(false);
   }, [authUser?.id, authUser?.isPreview]);
 
-  // Keep Super Admin dashboard consumption & online counters live every 15s
+  // Keep Super Admin dashboard consumption, online counters & daily bandwidth chart live every 15s
   useEffect(() => {
     if (!authUser || authUser.isPreview || !isLiveKjvpnDomain()) return;
     if (role !== 'admin' || adminPage !== 'dashboard') return;
@@ -248,6 +249,10 @@ export function KjvpnPanel({
       void fetchLiveVlessAccounts().then((rows) => {
         if (!rows) return;
         setState((prev) => ({ ...prev, vlessAccounts: rows }));
+      });
+      void fetchLiveBandwidthSeries().then((series) => {
+        if (!series) return;
+        setState((prev) => ({ ...prev, bandwidthSeries: series }));
       });
     }, 15000);
     return () => window.clearInterval(timer);
