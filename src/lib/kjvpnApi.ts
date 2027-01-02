@@ -315,8 +315,8 @@ export async function fetchLiveKjvpnSnapshot(): Promise<KjvpnLiveSnapshot> {
       id: String(r.id ?? ''),
       nom: String(r.nom ?? 'Service'),
       categorie: String(r.reseau_vise ?? r.categorie ?? 'Général'),
-      domaine: '',
-      port: 443,
+      domaine: String(r.domaine ?? r.hote ?? r.adresse ?? ''),
+      port: Number(r.port ?? 443) || 443,
       protocole: asProtocol(r.protocole),
       actif: String(r.statut ?? 'actif').toLowerCase() !== 'inactif',
     }));
@@ -515,6 +515,64 @@ export async function syncDeleteServer(
   );
   if (!res.ok) {
     return { ok: false, status: res.status, error: res.error || 'Suppression serveur VPS échouée.' };
+  }
+  return { ok: true };
+}
+
+export interface ServiceSyncPayload {
+  nom: string;
+  categorie: string;
+  domaine: string;
+  port: number;
+  protocole: string;
+  statut: 'actif' | 'inactif';
+}
+
+export async function syncCreateService(
+  payload: ServiceSyncPayload
+): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const res = await kjvpnFetchJson<{ id?: string; service?: { id?: string }; succes?: boolean; erreur?: string }>(
+    '/api/services-vpn',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error || 'Enregistrement du service VPS échoué.' };
+  }
+  const returnedId = res.data?.id ?? res.data?.service?.id;
+  return { ok: true, id: returnedId ? String(returnedId) : undefined };
+}
+
+export async function syncUpdateService(
+  id: string,
+  payload: Partial<ServiceSyncPayload>
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; erreur?: string }>(
+    `/api/services-vpn/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: res.error || 'Mise à jour du service VPS échouée.' };
+  }
+  return { ok: true };
+}
+
+export async function syncDeleteService(
+  id: string
+): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const res = await kjvpnFetchJson<{ succes?: boolean; erreur?: string }>(
+    `/api/services-vpn/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+  if (!res.ok) {
+    return { ok: false, status: res.status, error: res.error || 'Suppression du service VPS échouée.' };
   }
   return { ok: true };
 }

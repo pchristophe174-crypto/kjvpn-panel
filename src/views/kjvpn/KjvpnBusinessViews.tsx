@@ -26,6 +26,12 @@ import {
   uid,
 } from '../../lib/kjvpnData';
 import { KjvpnConfirmModal, KjvpnModal } from '../../components/KjvpnModal';
+import {
+  isLiveKjvpnDomain,
+  syncCreateService,
+  syncDeleteService,
+  syncUpdateService,
+} from '../../lib/kjvpnApi';
 
 const inputCls =
   'w-full min-h-[42px] px-3.5 rounded-lg bg-[#0D1219] border border-[#1E293B] text-sm text-[#F1F5F9] placeholder-[#64748B] focus:outline-none focus:border-[#10B981] transition-colors';
@@ -1502,21 +1508,46 @@ export function KjvpnCampaignsView({ state, onUpdate, onNotify }: SharedProps) {
 
 export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmDel, setConfirmDel] = useState<KjvpnService | null>(null);
+  const [saving, setSaving] = useState(false);
   const [nom, setNom] = useState('');
-  const [categorie, setCategorie] = useState('Général');
-  const [domaine, setDomaine] = useState('eu1.kjfbtech.xyz');
+  const [categorie, setCategorie] = useState('VLESS');
+  const [domaine, setDomaine] = useState('');
   const [port, setPort] = useState('443');
-  const [protocole, setProtocole] = useState<ServerProtocol>('tcp');
+  const [protocole, setProtocole] = useState<ServerProtocol>('ws');
 
-  const handleCreate = (e: FormEvent) => {
+  const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (!nom.trim() || !domaine.trim()) return;
+    setSaving(true);
+    const cleanPort = Number(port) || 443;
+    const cleanCat = categorie.trim() || 'Général';
+    const cleanDom = domaine.trim();
+    let finalId = uid('svc');
+
+    if (isLiveKjvpnDomain()) {
+      const res = await syncCreateService({
+        nom: nom.trim(),
+        categorie: cleanCat,
+        domaine: cleanDom,
+        port: cleanPort,
+        protocole,
+        statut: 'actif',
+      });
+      if (!res.ok) {
+        setSaving(false);
+        onNotify(res.error || 'Impossible d’enregistrer le service sur le VPS.');
+        return;
+      }
+      if (res.id) finalId = res.id;
+    }
+
     const svc: KjvpnService = {
-      id: uid('svc'),
+      id: finalId,
       nom: nom.trim(),
-      categorie: categorie.trim() || 'Général',
-      domaine: domaine.trim(),
-      port: Number(port) || 443,
+      categorie: cleanCat,
+      domaine: cleanDom,
+      port: cleanPort,
       protocole,
       actif: true,
     };
@@ -1524,9 +1555,50 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
       (prev) => ({ ...prev, services: [svc, ...prev.services] }),
       { op: 'Service VPN créé', desc: svc.nom }
     );
-    onNotify(`Service « ${svc.nom} » ajouté.`);
+    setSaving(false);
+    onNotify(`Service « ${svc.nom} » ajouté et sauvegardé.`);
     setModalOpen(false);
     setNom('');
+    setDomaine('');
+  };
+
+  const handleToggle = async (s: KjvpnService) => {
+    const nextActif = !s.actif;
+    if (isLiveKjvpnDomain()) {
+      const res = await syncUpdateService(s.id, {
+        nom: s.nom,
+        categorie: s.categorie,
+        domaine: s.domaine,
+        port: s.port,
+        protocole: s.protocole,
+        statut: nextActif ? 'actif' : 'inactif',
+      });
+      if (!res.ok && res.status !== 404) {
+        onNotify(res.error || 'Impossible de mettre à jour le statut du service.');
+        return;
+      }
+    }
+    onUpdate((prev) => ({
+      ...prev,
+      services: prev.services.map((x) =>
+        x.id === s.id ? { ...x, actif: nextActif } : x
+      ),
+    }));
+  };
+
+  const handleDelete = async (s: KjvpnService) => {
+    if (isLiveKjvpnDomain()) {
+      const res = await syncDeleteService(s.id);
+      if (!res.ok && res.status !== 404) {
+        onNotify(res.error || 'Impossible de supprimer le service sur le VPS.');
+        return;
+      }
+    }
+    onUpdate(
+      (prev) => ({ ...prev, services: prev.services.filter((x) => x.id !== s.id) }),
+      { op: 'Service VPN supprimé', desc: s.nom }
+    );
+    onNotify(`Service « ${s.nom} » supprimé.`);
   };
 
   return (
@@ -1554,6 +1626,7 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
                 <th className="py-3 px-4 text-right">Port</th>
                 <th className="py-3 px-4">Transport</th>
                 <th className="py-3 px-5 text-right">Statut</th>
+                {role === 'admin' && <th className="py-3 px-5 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1E293B] text-sm">
@@ -1562,7 +1635,7 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
                   <td className="py-3 px-5 font-medium text-[#F1F5F9] whitespace-nowrap">{s.nom}</td>
                   <td className="py-3 px-4 text-[#CBD5E1] whitespace-nowrap">{s.categorie}</td>
                   <td className="py-3 px-4 font-mono text-xs text-[#CBD5E1] whitespace-nowrap">
-                    {s.domaine}
+                    {s.domaine || '—'}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-[#94A3B8] whitespace-nowrap">
                     {s.port}
@@ -1574,14 +1647,7 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
                     {role === 'admin' ? (
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdate((prev) => ({
-                            ...prev,
-                            services: prev.services.map((x) =>
-                              x.id === s.id ? { ...x, actif: !x.actif } : x
-                            ),
-                          }))
-                        }
+                        onClick={() => void handleToggle(s)}
                         className={`text-xs font-medium ${
                           s.actif ? 'text-[#10B981]' : 'text-[#94A3B8]'
                         }`}
@@ -1598,23 +1664,56 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
                       </span>
                     )}
                   </td>
+                  {role === 'admin' && (
+                    <td className="py-3 px-5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDel(s)}
+                        className={btnDanger}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Supprimer
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
+              {state.services.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={role === 'admin' ? 7 : 6}
+                    className="py-10 px-5 text-center text-sm text-[#64748B]"
+                  >
+                    Aucun service VPN enregistré pour le moment.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </section>
 
       <KjvpnModal open={modalOpen} title="Nouveau service VPN" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[#CBD5E1]">Nom du service</label>
-            <input required value={nom} onChange={(e) => setNom(e.target.value)} className={inputCls} />
+            <input
+              required
+              value={nom}
+              onChange={(e) => setNom(e.target.value)}
+              placeholder="Ex : VLESS PROXY"
+              className={inputCls}
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Catégorie</label>
-              <input value={categorie} onChange={(e) => setCategorie(e.target.value)} className={inputCls} />
+              <input
+                value={categorie}
+                onChange={(e) => setCategorie(e.target.value)}
+                placeholder="Ex : VLESS"
+                className={inputCls}
+              />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Transport</label>
@@ -1623,8 +1722,8 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
                 onChange={(e) => setProtocole(e.target.value as ServerProtocol)}
                 className={inputCls}
               >
-                <option value="tcp">VLESS TCP</option>
                 <option value="ws">VLESS WebSocket</option>
+                <option value="tcp">VLESS TCP</option>
                 <option value="grpc">VLESS gRPC</option>
                 <option value="udp">UDP (ZiVPN)</option>
                 <option value="payload">Custom Payload</option>
@@ -1635,7 +1734,13 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2 space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Domaine</label>
-              <input required value={domaine} onChange={(e) => setDomaine(e.target.value)} className={`${inputCls} font-mono`} />
+              <input
+                required
+                value={domaine}
+                onChange={(e) => setDomaine(e.target.value)}
+                placeholder="firebaseremoteconfig.googleapis.com"
+                className={`${inputCls} font-mono`}
+              />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-[#CBD5E1]">Port</label>
@@ -1646,12 +1751,24 @@ export function KjvpnServicesView({ state, role, onUpdate, onNotify }: SharedPro
             <button type="button" onClick={() => setModalOpen(false)} className={btnGhost}>
               Annuler
             </button>
-            <button type="submit" className={btnPrimary}>
-              Ajouter
+            <button type="submit" disabled={saving} className={`${btnPrimary} disabled:opacity-60`}>
+              {saving ? 'Enregistrement…' : 'Ajouter'}
             </button>
           </div>
         </form>
       </KjvpnModal>
+
+      <KjvpnConfirmModal
+        open={Boolean(confirmDel)}
+        title="Supprimer ce service ?"
+        message={`Le service « ${confirmDel?.nom || ''} » sera retiré du panel.`}
+        onCancel={() => setConfirmDel(null)}
+        onConfirm={() => {
+          if (!confirmDel) return;
+          void handleDelete(confirmDel);
+          setConfirmDel(null);
+        }}
+      />
     </div>
   );
 }

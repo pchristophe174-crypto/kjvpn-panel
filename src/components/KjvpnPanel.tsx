@@ -203,6 +203,20 @@ export function KjvpnPanel({
             };
           });
         }
+        if (Array.isArray(snap.patch.services)) {
+          nextPatch.services = snap.patch.services.map((remote) => {
+            const match = prev.services.find(
+              (local) => local.id === remote.id || local.nom === remote.nom
+            );
+            if (!match) return remote;
+            return {
+              ...remote,
+              domaine: remote.domaine || match.domaine,
+              port: remote.port || match.port,
+              categorie: remote.categorie || match.categorie,
+            };
+          });
+        }
         return {
           ...prev,
           ...nextPatch,
